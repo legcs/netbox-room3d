@@ -13,7 +13,8 @@ from netbox.plugins import get_plugin_config
 
 from .choices import TrayCategoryChoices
 from .geometry import RACK_UNIT_MM, rack_dimensions
-from .models import CableTray
+from .models import CableTray, ManagedCableLength
+from .state import writing
 from .routing import RoomGraph
 
 STATUS_OK = 'ok'
@@ -24,6 +25,13 @@ STATUS_NO_ROUTE = 'no_route'       # no tray joins the two racks
 CATEGORY_DATA = 'data'
 CATEGORY_POWER = 'power'
 POWER_TERMINATIONS = {'powerport', 'poweroutlet', 'powerfeed'}
+
+
+def _visible(queryset, user, action='view'):
+    """
+    What `user` may see of `queryset`; everything when there is no user (the server keeping lengths up to date).
+    """
+    return queryset if user is None else queryset.restrict(user, action)
 
 
 def _setting(name):
@@ -151,7 +159,7 @@ def room_report(room, user, trays=None):
     }
 
     cables = list(
-        Cable.objects.restrict(user, 'view')
+        _visible(Cable.objects.all(), user)
         .filter(terminations___rack__in=list(racks))
         .distinct()
         .order_by('pk')
@@ -173,7 +181,7 @@ def room_report(room, user, trays=None):
     device_ids = {device_id for sides in ends.values() for side in sides.values() for device_id in side if device_id}
     devices = {
         device.pk: device
-        for device in Device.objects.restrict(user, 'view')
+        for device in _visible(Device.objects.all(), user)
         .filter(pk__in=device_ids)
         .select_related('device_type', 'rack')
     }
@@ -289,27 +297,90 @@ def room_cables(room, user):
     return room_report(room, user)['cables']
 
 
+def _computed(room, user=None, cable_ids=None):
+    """
+    {cable id: recommended length as a Decimal} for the routed cables of `room`.
+    """
+    return {
+        item['id']: Decimal(str(item['length']))
+        for item in room_cables(room, user)
+        if item['status'] == STATUS_OK and (cable_ids is None or item['id'] in cable_ids)
+    }
+
+
+def _write(cable, length):
+    """
+    Store `length` (metres) in `cable`, and remember it was the plugin's doing.
+    """
+    cable.snapshot()
+    cable.length = length
+    cable.length_unit = 'm'
+    cable.save()
+    ManagedCableLength.objects.update_or_create(cable=cable, defaults={'length': length})
+
+
 def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
     """
     Store the recommended length in NetBox's cables. `cable_ids` is 'all' or a list of cable ids;
-    cables that already have a length are skipped unless `overwrite` is set. Returns the number written.
+    cables that already have a length are skipped unless `overwrite` is set. `user` None writes as the server.
+    Returns the number written.
     """
-    wanted = None if cable_ids == 'all' else set(cable_ids)
-    computed = {
-        item['id']: item for item in room_cables(room, user)
-        if item['status'] == STATUS_OK and (wanted is None or item['id'] in wanted)
-    }
+    computed = _computed(room, user, None if cable_ids == 'all' else set(cable_ids))
     written = 0
-    with transaction.atomic():
-        for cable in Cable.objects.restrict(user, 'change').filter(pk__in=list(computed)):
+    with transaction.atomic(), writing():
+        for cable in _visible(Cable.objects.all(), user, 'change').filter(pk__in=list(computed)):
             if cable.length is not None and not overwrite:
                 continue
-            length = Decimal(str(computed[cable.pk]['length']))
+            length = computed[cable.pk]
             if cable.length == length and cable.length_unit == 'm':
+                # Already right: from now on it is kept up to date
+                ManagedCableLength.objects.update_or_create(cable=cable, defaults={'length': length})
                 continue
-            cable.snapshot()
-            cable.length = length
-            cable.length_unit = 'm'
-            cable.save()
+            _write(cable, length)
             written += 1
+    return written
+
+
+def adopt_lengths(room):
+    """
+    Before racks, devices or trays of `room` change: the cables whose length is the one computed now are
+    kept up to date from then on, as if the plugin had written them. Returns the number of cables adopted.
+    """
+    computed = _computed(room)
+    adopted = 0
+    for cable in Cable.objects.filter(pk__in=list(computed), length__isnull=False, length_unit='m'):
+        if cable.length == computed[cable.pk]:
+            ManagedCableLength.objects.update_or_create(cable=cable, defaults={'length': cable.length})
+            adopted += 1
+    return adopted
+
+
+def is_managed(cable, managed):
+    """
+    The plugin keeps the length of `cable` up to date: it wrote it (or adopted it) and nobody has changed it
+    since. `managed` is {cable id: length the plugin last wrote}.
+    """
+    return cable.length is not None and cable.length_unit == 'm' and managed.get(cable.pk) == cable.length
+
+
+def update_lengths(room, mode=None):
+    """
+    Bring the lengths of the cables of `room` in line with the room, as the `auto_lengths` setting says:
+    'missing' fills the cables without a length, 'managed' also updates those the plugin keeps up to date,
+    'off' does nothing. Lengths typed by hand are never changed. Returns the number written.
+    """
+    mode = mode or _setting('auto_lengths')
+    if mode not in ('missing', 'managed'):
+        return 0
+    computed = _computed(room)
+    managed = dict(
+        ManagedCableLength.objects.filter(cable_id__in=list(computed)).values_list('cable_id', 'length')
+    )
+    written = 0
+    with transaction.atomic(), writing():
+        for cable in Cable.objects.filter(pk__in=list(computed)):
+            length = computed[cable.pk]
+            if cable.length is None or (mode == 'managed' and is_managed(cable, managed) and cable.length != length):
+                _write(cable, length)
+                written += 1
     return written

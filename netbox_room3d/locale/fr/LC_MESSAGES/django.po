@@ -1065,3 +1065,26 @@ msgstr "Toutes les baies de l'emplacement sont placées."
 
 msgid "Viewing"
 msgstr "Consultation"
+
+# --- Longueurs tenues à jour par le serveur ---
+
+msgid "length (m)"
+msgstr "longueur (m)"
+
+msgid "managed cable length"
+msgstr "longueur de câble gérée"
+
+msgid "managed cable lengths"
+msgstr "longueurs de câble gérées"
+
+msgid "Lengths kept up to date"
+msgstr "Longueurs tenues à jour"
+
+msgid "Cables without a length get one, and the lengths written by the plugin follow the racks and trays. Lengths typed by hand are left alone."
+msgstr "Les câbles sans longueur en reçoivent une, et les longueurs écrites par le plugin suivent les baies et les goulottes. Les longueurs saisies à la main ne sont pas touchées."
+
+msgid "Missing lengths filled in"
+msgstr "Longueurs manquantes renseignées"
+
+msgid "Cables without a length get one when they are connected. Existing lengths are left alone."
+msgstr "Les câbles sans longueur en reçoivent une à leur branchement. Les longueurs existantes ne sont pas touchées."

@@ -10,6 +10,7 @@ from django.utils.translation import gettext, gettext_lazy as _
 
 from extras.ui.panels import CustomFieldsPanel, TagsPanel
 from netbox.ui import actions, attrs, layout, panels
+from netbox.plugins import get_plugin_config
 from netbox.views import generic
 from utilities.views import ViewTab, register_model_view
 
@@ -115,6 +116,7 @@ class Room3DView(generic.ObjectView):
             'can_add_tray': user.has_perm('netbox_room3d.add_cabletray'),
             'can_change_tray': user.has_perm('netbox_room3d.change_cabletray'),
             'can_change_cable': user.has_perm('dcim.change_cable'),
+            'auto_lengths': get_plugin_config('netbox_room3d', 'auto_lengths'),
             'can_edit_layout': any(
                 user.has_perm(f'netbox_room3d.{action}_rackplacement') for action in ('add', 'change', 'delete')
             ),

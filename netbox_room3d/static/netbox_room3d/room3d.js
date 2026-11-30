@@ -1842,23 +1842,10 @@ class CablePanel {
     });
   }
 
-  async load({ follow = false } = {}) {
+  async load() {
     const response = await fetch(host.dataset.cablesUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-    const followed = this.synced;
     this.set(await response.json());
-    if (follow) await this.follow(followed);
-  }
-
-  // After racks or trays changed: the cables whose length in NetBox was the computed one get the new one.
-  // Lengths typed by hand, which differed from the computed ones, are left alone.
-  async follow(followed) {
-    if (!$('room3d-lengths-fill')) return;
-    const stale = this.cables.filter((cable) => (
-      followed.has(cable.id) && cable.status === 'ok' && !sameLength(cable.current, cable.length)
-    ));
-    if (!stale.length) return;
-    await this.write(stale.map((cable) => cable.id), true);
   }
 
   // What the cables would become with trays that are not saved yet
@@ -3278,7 +3265,8 @@ async function main() {
   window.room3dCables = cablePanel;
   viewer.onSelect = (userData) => cablePanel.setFilter(userData);
   describe(data);
-  const loadCables = (follow = false) => cablePanel.load({ follow }).catch((error) => {
+  // Lengths are kept up to date by the server (setting auto_lengths): the page only reloads them
+  const loadCables = () => cablePanel.load().catch((error) => {
     cablePanel.status.textContent = `${t('Cables')}: ${error.message}`;
   });
   loadCables();
@@ -3288,7 +3276,7 @@ async function main() {
 
   if ($('room3d-edit')) {
     app.editor = new Editor(viewer, fetchScene);
-    app.editor.onSaved = () => loadCables(true);
+    app.editor.onSaved = () => loadCables();
     window.room3dEditor = app.editor;
   }
   if ($('room3d-trayedit')) {
@@ -3302,7 +3290,7 @@ async function main() {
       const scene = await fetchScene();
       viewer.build(scene, false);
       describe(scene);
-      await loadCables(true);
+      await loadCables();
     });
     window.room3dTrayTool = app.trayTool;
   }

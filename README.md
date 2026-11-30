@@ -17,8 +17,8 @@ Plugin NetBox : vue 3D des salles, placement des baies, goulottes, et calcul aut
   l'appareil, rejoint un coin de la baie (avant ou arrière, droite ou gauche, au choix par baie), monte ou
   descend jusqu'à la goulotte la plus proche, la suit, et redescend de la même façon. Entre baies voisines,
   il passe par le dessus des baies.
-- **Longueurs** : trajet, longueur à commander (trajet + marge) et longueur standard au-dessus ; écriture dans
-  le champ longueur des câbles NetBox, à la demande ou automatiquement quand une baie ou une goulotte bouge.
+- **Longueurs** : trajet, longueur à commander (trajet + marge) et longueur standard au-dessus, écrites dans le
+  champ longueur des câbles NetBox par le serveur, sans ouvrir la vue (voir ci-dessous), ou à la demande.
 - **Contrôles** : remplissage des goulottes, séparation courant fort / données, câbles trop longs pour leur
   type, câbles plus courts que leur trajet.
 - **Liste de commande** par type et longueur standard, avec export CSV.
@@ -150,6 +150,31 @@ Récupérer la nouvelle version (`git pull`), puis refaire l'étape de construct
 - **Raccourcis** : `?` pour la liste ; `1` `2` `3` vues, `F` centrer, `L` `W` `T` `C` calques, `M` mesurer,
   `Échap` désélectionner.
 
+## Longueurs tenues à jour par le serveur
+
+Avec le réglage par défaut (`auto_lengths: "managed"`), le serveur écrit la longueur des câbles sans que
+personne n'ouvre la vue 3D :
+
+- un câble branché entre deux baies d'une salle reçoit sa longueur dès qu'il est enregistré (formulaire, import,
+  API, script) ;
+- quand une baie est placée ou déplacée, qu'un appareil change de baie ou de position, qu'une baie change de
+  dimensions, ou qu'une goulotte est créée, modifiée ou supprimée, les longueurs de la salle sont recalculées ;
+- seules changent les longueurs que le plugin a écrites lui-même, ou qui valaient la longueur calculée juste
+  avant la modification. Une longueur saisie à la main, différente du calcul, n'est jamais touchée ;
+- le calcul se fait une fois par salle et par transaction : un import de mille câbles ne coûte qu'un calcul.
+
+Autres valeurs : `"missing"` remplit seulement les câbles sans longueur, `"off"` laisse les longueurs aux
+boutons de la vue 3D. Les modifications apparaissent dans le journal des modifications de chaque câble.
+
+Pour une installation existante, la commande suivante écrit les longueurs manquantes et prend en charge les
+câbles dont la longueur est déjà la bonne ; `--dry-run` montre ce qu'elle ferait, `--room ID` la limite à une
+salle, `--overwrite` remplace aussi les longueurs saisies à la main :
+
+```
+python3 manage.py room3d_lengths --dry-run
+python3 manage.py room3d_lengths
+```
+
 ## Conventions
 
 - L'origine d'une salle est un coin au niveau du sol. X suit la largeur, Y la profondeur. Vue de dessus,
@@ -171,6 +196,7 @@ Tous facultatifs, dans `PLUGINS_CONFIG["netbox_room3d"]`. Longueurs en millimèt
 | `tray_junction_tolerance` | 200 | Distance sous laquelle deux goulottes sont reliées |
 | `rack_to_rack`, `rack_to_rack_gap` | `True`, 50 | Passage d'une baie à sa voisine par le dessus |
 | `rack_side_inset` | 40 | Retrait des câbles par rapport aux parois de la baie |
+| `auto_lengths` | `"managed"` | Longueurs écrites par le serveur : `managed`, `missing` ou `off` (voir plus haut) |
 | `slack_percent`, `termination_slack` | 10, 300 | Longueur à commander = trajet × (1 + %) + 2 × marge d'extrémité |
 | `standard_lengths` | 0,5 à 100 m | Longueurs de câble disponibles à l'achat, en mètres |
 | `max_fill_percent` | 40 | Part de la section d'une goulotte que les câbles peuvent occuper |
@@ -206,12 +232,14 @@ services:
   docker compose run --rm -T --no-deps -e DEVELOPER=true --entrypoint /opt/netbox/venv/bin/python netbox /opt/netbox/netbox/manage.py makemigrations netbox_room3d
   ```
 
-- Contrôles du serveur, sur la salle de démonstration, dans une transaction annulée (PowerShell, depuis le
+- Contrôles du serveur, sur la salle de démonstration, dans une transaction annulée ; `check_auto_lengths.py`
+  enregistre vraiment puis remet tout en état, car le calcul ne part qu’à la validation (PowerShell, depuis le
   dossier de netbox-docker) :
 
   ```
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_layout.py"
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_routing.py"
+  cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_auto_lengths.py"
   ```
 
 ### Traductions

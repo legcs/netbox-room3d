@@ -288,6 +288,15 @@
         </div>
         <span class="small" id="room3d-cable-filter"></span>
         <span class="text-secondary small" id="room3d-cable-status"></span>
+        {% if auto_lengths == "managed" %}
+          <span class="badge bg-success-lt" title="{% trans "Cables without a length get one, and the lengths written by the plugin follow the racks and trays. Lengths typed by hand are left alone." %}">
+            <i class="mdi mdi-sync"></i> {% trans "Lengths kept up to date" %}
+          </span>
+        {% elif auto_lengths == "missing" %}
+          <span class="badge bg-success-lt" title="{% trans "Cables without a length get one when they are connected. Existing lengths are left alone." %}">
+            <i class="mdi mdi-sync"></i> {% trans "Missing lengths filled in" %}
+          </span>
+        {% endif %}
         {% if can_change_cable %}
           <div class="ms-auto d-flex gap-2">
             <button type="button" class="btn btn-sm btn-primary" id="room3d-lengths-fill">

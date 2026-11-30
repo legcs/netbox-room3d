@@ -9,7 +9,7 @@ from netbox.models import NetBoxModel, PrimaryModel
 from .choices import CableFaceChoices, CableSideChoices, RotationChoices, TrayCategoryChoices, TrayTypeChoices
 from .geometry import footprints_overlap, rack_dimensions
 
-__all__ = ('CableTray', 'RackPlacement', 'Room')
+__all__ = ('CableTray', 'ManagedCableLength', 'RackPlacement', 'Room')
 
 
 class Room(PrimaryModel):
@@ -290,3 +290,31 @@ class CableTray(PrimaryModel):
                 raise ValidationError({'elevation': _('The tray would be above the ceiling.')})
             if self.elevation < -room.raised_floor:
                 raise ValidationError({'elevation': _('The tray would be below the raised floor void.')})
+
+
+class ManagedCableLength(models.Model):
+    """
+    The length this plugin last wrote into a NetBox cable. While the cable still has that length, nobody has
+    changed it by hand, and the plugin keeps it up to date when racks, devices or trays move.
+    """
+    cable = models.OneToOneField(
+        to='dcim.Cable',
+        on_delete=models.CASCADE,
+        related_name='room3d_length',
+        primary_key=True,
+    )
+    length = models.DecimalField(
+        verbose_name=_('length (m)'),
+        max_digits=8,
+        decimal_places=2,
+    )
+    updated = models.DateTimeField(
+        auto_now=True,
+    )
+
+    class Meta:
+        verbose_name = _('managed cable length')
+        verbose_name_plural = _('managed cable lengths')
+
+    def __str__(self):
+        return f'{self.cable}: {self.length} m'

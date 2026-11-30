@@ -31,6 +31,12 @@ class Room3DConfig(PluginConfig):
         # inside the walls of the rack the cables are.
         'rack_side_inset': 40,
 
+        # Lengths written by the server, without opening the 3D view, when cables, racks, devices or trays
+        # change: 'managed' fills the cables without a length and keeps up to date those the plugin wrote (or
+        # whose length was the computed one); 'missing' only fills the cables without a length; 'off' leaves
+        # lengths to the buttons of the 3D view. Lengths typed by hand are never changed.
+        'auto_lengths': 'managed',
+
         # Recommended length = route x (1 + slack_percent / 100) + 2 x termination_slack
         'slack_percent': 10,
         'termination_slack': 300,
@@ -60,6 +66,11 @@ class Room3DConfig(PluginConfig):
             'usb': 5,
         },
     }
+
+    def ready(self):
+        super().ready()
+        # Lengths kept up to date when cables, racks, devices or trays change
+        from . import signals  # noqa: F401
 
 
 config = Room3DConfig
