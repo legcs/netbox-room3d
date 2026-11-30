@@ -39,7 +39,7 @@ Vérifié avec netbox-docker 5.1.2.
 
    ```
    cd netbox-docker
-   git clone <adresse du dépôt> plugins/netbox-room3d
+   git clone https://github.com/legcs/netbox-room3d.git plugins/netbox-room3d
    ```
 
 2. Créer `Dockerfile-plugins` à côté de `docker-compose.yml` (adapter l'étiquette de l'image à votre version) :
@@ -93,7 +93,7 @@ Vérifié avec netbox-docker 5.1.2.
 Procédure habituelle des plugins NetBox ; elle n'a pas été essayée telle quelle pour ce plugin.
 
 ```
-git clone <adresse du dépôt> /opt/netbox-room3d
+git clone https://github.com/legcs/netbox-room3d.git /opt/netbox-room3d
 source /opt/netbox/venv/bin/activate
 pip install /opt/netbox-room3d
 echo "/opt/netbox-room3d" >> /opt/netbox/local_requirements.txt
