@@ -65,6 +65,18 @@ class Room3DConfig(PluginConfig):
             'smf': 10000,
             'usb': 5,
         },
+
+        # End-to-end links through patch panels.
+        # Loss of a mated connector pair (one per patch panel crossed), in dB
+        'connector_loss_db': 0.75,
+        # Fibre, by cable type (same matching as above): [attenuation in dB/km, highest loss of the channel in dB]
+        # (10GBASE-SR over OM3 and OM4, 10GBASE-LR over single mode)
+        'fibre_loss': {
+            'mmf-om3': [3.0, 2.6], 'mmf-om4': [3.0, 2.9], 'mmf-om5': [3.0, 2.9], 'mmf': [3.5, 2.6],
+            'smf': [0.4, 6.2],
+        },
+        # Copper channel: highest number of connections (patch panels crossed)
+        'max_copper_connections': 4,
     }
 
     def ready(self):

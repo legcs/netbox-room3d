@@ -250,6 +250,11 @@
           </button>
         </li>
         <li class="nav-item" role="presentation">
+          <button type="button" class="nav-link" data-room3d-tab="links" role="tab">
+            {% trans "End-to-end links" %} <span class="badge bg-secondary-lt ms-1" id="room3d-link-count">0</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
           <button type="button" class="nav-link" data-room3d-tab="trays" role="tab">
             {% trans "Cable trays" %} <span class="badge bg-secondary-lt ms-1" id="room3d-tray-count">0</span>
           </button>
@@ -324,6 +329,29 @@
             </tr>
           </thead>
           <tbody id="room3d-cables"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="room3d-tab" id="room3d-tab-links" hidden>
+      <div class="card-body py-2 d-flex align-items-center gap-2 border-bottom">
+        <span class="text-secondary small">{% trans "Links from one device to another through patch panels, with the checks that apply to the whole link. Click one to show its cables in the view." %}</span>
+        <span class="ms-auto small" id="room3d-link-status"></span>
+      </div>
+      <div class="table-responsive room3d-table-scroll">
+        <table class="table table-hover table-sm card-table mb-0 room3d-table">
+          <thead>
+            <tr>
+              <th class="w-1" title="{% trans "State" %}"><i class="mdi mdi-check-circle-outline"></i></th>
+              <th>{% trans "Side A" %}</th>
+              <th>{% trans "Side B" %}</th>
+              <th>{% trans "Cables" %}</th>
+              <th>{% trans "Patch panels" %}</th>
+              <th class="text-end">{% trans "Length" %}</th>
+              <th class="text-end">{% trans "Optical loss" %}</th>
+            </tr>
+          </thead>
+          <tbody id="room3d-links"></tbody>
         </table>
       </div>
     </div>

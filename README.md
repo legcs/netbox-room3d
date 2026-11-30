@@ -21,6 +21,8 @@ Plugin NetBox : vue 3D des salles, placement des baies, goulottes, et calcul aut
   champ longueur des câbles NetBox par le serveur, sans ouvrir la vue (voir ci-dessous), ou à la demande.
 - **Contrôles** : remplissage des goulottes, séparation courant fort / données, câbles trop longs pour leur
   type, câbles plus courts que leur trajet.
+- **Liens de bout en bout** : les chemins que NetBox trace d’un appareil à un autre à travers les panneaux de
+  brassage, avec leur longueur totale, les panneaux traversés et les contrôles qui portent sur le lien entier.
 - **Liste de commande** par type et longueur standard, avec export CSV.
 - **API REST** sous `/api/plugins/room3d/`.
 
@@ -111,7 +113,8 @@ sudo systemctl restart netbox netbox-rq
 - Un menu **Salles 3D** apparaît (Salles, Goulottes, Placements de baie).
 - Les droits se donnent comme pour tout objet NetBox : `netbox_room3d | room`, `rack placement`, `cable tray`.
   L'écriture des longueurs demande le droit de modifier les câbles (`dcim | cable`).
-- Pour une salle d'essai (un site, une salle, dix baies, des appareils, des goulottes et des câbles) :
+- Pour une salle d'essai (un site, une salle, dix baies, des appareils, des goulottes, des câbles et deux liens
+  à travers des panneaux de brassage) :
 
   ```
   python3 manage.py room3d_demo
@@ -149,6 +152,23 @@ Récupérer la nouvelle version (`git pull`), puis refaire l'étape de construct
   non placées.
 - **Raccourcis** : `?` pour la liste ; `1` `2` `3` vues, `F` centrer, `L` `W` `T` `C` calques, `M` mesurer,
   `Échap` désélectionner.
+
+## Liens de bout en bout
+
+Un lien part d’une interface, passe par un ou plusieurs panneaux de brassage (port avant, port arrière, câble de
+liaison) et arrive à une autre interface. Le plugin reprend le chemin tracé par NetBox et vérifie le lien
+entier, ce que l’on ne peut pas faire câble par câble :
+
+- **longueur totale** : la longueur de chaque câble dans NetBox, ou la longueur calculée à défaut, comparée à
+  la limite du type de câble (`max_lengths`, 100 m pour un canal Ethernet cuivre) ;
+- **connexions** d’un canal cuivre : au plus `max_copper_connections` panneaux traversés (4 par défaut) ;
+- **perte optique** d’un canal fibre : atténuation de chaque fibre selon son type, plus une paire de
+  connecteurs par panneau traversé (`connector_loss_db`, 0,75 dB), comparée au budget du type (`fibre_loss`,
+  2,6 dB en OM3 et 2,9 dB en OM4 pour du 10GBASE-SR, 6,2 dB en monomode pour du 10GBASE-LR) ;
+- **chemin interrompu** : un lien qui s’arrête sur un panneau sans atteindre d’appareil.
+
+Les liens apparaissent dans l’onglet « Liens de bout en bout » (un clic met tous leurs câbles en évidence
+dans la vue), dans le détail d’une baie ou d’un appareil, et dans les points d’attention.
 
 ## Longueurs tenues à jour par le serveur
 
@@ -201,7 +221,10 @@ Tous facultatifs, dans `PLUGINS_CONFIG["netbox_room3d"]`. Longueurs en millimèt
 | `standard_lengths` | 0,5 à 100 m | Longueurs de câble disponibles à l'achat, en mètres |
 | `max_fill_percent` | 40 | Part de la section d'une goulotte que les câbles peuvent occuper |
 | `cable_diameters`, `default_cable_diameter` | par type, 6 | Diamètre des câbles selon leur type NetBox |
-| `max_lengths` | par type | Longueur maximale selon le type de câble, en mètres |
+| `max_lengths` | par type | Longueur maximale selon le type de câble, en mètres (câble seul et lien entier) |
+| `connector_loss_db` | 0,75 | Perte d’une paire de connecteurs, par panneau traversé, en dB |
+| `fibre_loss` | par type | Fibre : [atténuation en dB/km, perte maximale du canal en dB] |
+| `max_copper_connections` | 4 | Panneaux traversés au plus par un canal cuivre |
 
 ## Limites connues
 
@@ -240,6 +263,7 @@ services:
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_layout.py"
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_routing.py"
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_auto_lengths.py"
+  cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_links.py"
   ```
 
 ### Traductions

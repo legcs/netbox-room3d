@@ -13,6 +13,7 @@ from netbox.plugins import get_plugin_config
 
 from .choices import TrayCategoryChoices
 from .geometry import RACK_UNIT_MM, rack_dimensions
+from .links import room_links
 from .models import CableTray, ManagedCableLength
 from .state import writing
 from .routing import RoomGraph
@@ -136,7 +137,7 @@ def draft_trays(room, items):
     return trays
 
 
-def room_report(room, user, trays=None):
+def room_report(room, user, trays=None, links=True):
     """
     Everything computed for the cables of `room` that `user` may view:
 
@@ -287,14 +288,18 @@ def room_report(room, user, trays=None):
         for (cable_type, length, custom), count in sorted(groups.items())
     ]
 
-    return {'cables': results, 'trays': tray_results, 'order': order}
+    report = {'cables': results, 'trays': tray_results, 'order': order}
+    if links:
+        # End-to-end links through patch panels (see links.py)
+        report['links'] = room_links(room, results, _visible(Cable.objects.all(), user))
+    return report
 
 
 def room_cables(room, user):
     """
     The cables of `room` with their route and lengths (see room_report).
     """
-    return room_report(room, user)['cables']
+    return room_report(room, user, links=False)['cables']
 
 
 def _computed(room, user=None, cable_ids=None):

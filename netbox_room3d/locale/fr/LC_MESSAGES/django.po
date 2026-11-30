@@ -1088,3 +1088,62 @@ msgstr "Longueurs manquantes renseignées"
 
 msgid "Cables without a length get one when they are connected. Existing lengths are left alone."
 msgstr "Les câbles sans longueur en reçoivent une à leur branchement. Les longueurs existantes ne sont pas touchées."
+
+# --- Liens de bout en bout ---
+
+msgid "End-to-end links"
+msgstr "Liens de bout en bout"
+
+msgid "Links from one device to another through patch panels, with the checks that apply to the whole link. Click one to show its cables in the view."
+msgstr "Liens d'un appareil à un autre à travers les panneaux de brassage, avec les contrôles qui portent sur le lien entier. Cliquez un lien pour voir ses câbles dans la vue."
+
+msgid "Patch panels"
+msgstr "Panneaux de brassage"
+
+msgid "Optical loss"
+msgstr "Perte optique"
+
+msgid "The path does not reach another device"
+msgstr "Le chemin n'aboutit pas à un autre appareil"
+
+msgid "Longer than the {n} m the link allows"
+msgstr "Plus long que les {n} m que le lien permet"
+
+msgid "Loss of {loss} dB, over the {max} dB allowed"
+msgstr "Perte de {loss} dB, au-delà des {max} dB permis"
+
+msgid "More than {n} connections"
+msgstr "Plus de {n} connexions"
+
+msgid "Within limits"
+msgstr "Dans les limites"
+
+msgid "nothing at the end"
+msgstr "rien au bout"
+
+msgid "No link goes through a patch panel in this room."
+msgstr "Aucun lien ne passe par un panneau de brassage dans cette salle."
+
+msgid "{n} cable without a length"
+msgstr "{n} câble sans longueur"
+
+msgid "{n} cables without a length"
+msgstr "{n} câbles sans longueur"
+
+msgid "{n} cable"
+msgstr "{n} câble"
+
+msgid "{n} cables"
+msgstr "{n} câbles"
+
+msgid "{n} link needs attention"
+msgstr "{n} lien demande attention"
+
+msgid "{n} links need attention"
+msgstr "{n} liens demandent attention"
+
+msgid "{n} end-to-end link needs attention"
+msgstr "{n} lien de bout en bout demande attention"
+
+msgid "{n} end-to-end links need attention"
+msgstr "{n} liens de bout en bout demandent attention"

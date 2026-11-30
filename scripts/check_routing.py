@@ -110,7 +110,7 @@ from netbox_room3d.cables import cable_diameter, max_length, room_report
 from netbox_room3d.models import CableTray
 
 report = room_report(room, user)
-check('report has three parts', set(report) == {'cables', 'trays', 'order'})
+check('report has its parts', set(report) == {'cables', 'trays', 'order', 'links'})
 routed = [c for c in report['cables'] if c['status'] == 'ok']
 check('order list counts every routed cable', sum(line['count'] for line in report['order']) == len(routed))
 check('order lengths cover the cables', all(line['length'] > 0 for line in report['order']))
@@ -122,10 +122,13 @@ core_id = cores['id']
 used = cores['trays']
 try:
     with transaction.atomic():
-        # One untyped cable (6 mm, 28.3 mm2) in a 10 x 10 mm tray fills 28.3 % of it; in 8 x 8 mm, 44.2 %
-        CableTray.objects.filter(pk__in=used).update(width=10, depth=10)
-        fills = {t['id']: t for t in room_report(room, user)['trays']}
-        check('fill of a tray', all(abs(fills[t]['fill'] - 28.3) < 0.1 and not fills[t]['over'] for t in used), [fills[t]['fill'] for t in used])
+        # In a 30 x 30 mm tray, the cables crossing it take the sum of their sections (they all run its whole
+        # length here); in 8 x 8 mm, they are over the limit
+        CableTray.objects.filter(pk__in=used).update(width=30, depth=30)
+        shrunk = room_report(room, user)
+        fills = {t['id']: t for t in shrunk['trays']}
+        expected = {t: 100 * sum(math.pi * cable_diameter(c['type_value']) ** 2 / 4 for c in shrunk['cables'] if t in c['trays']) / 900 for t in used}
+        check('fill of a tray', all(abs(fills[t]['fill'] - expected[t]) < 0.1 for t in used), [(fills[t]['fill'], expected[t]) for t in used])
         CableTray.objects.filter(pk__in=used).update(width=8, depth=8)
         fills = {t['id']: t for t in room_report(room, user)['trays']}
         check('tray over the limit', all(fills[t]['over'] for t in used), [fills[t]['fill'] for t in used])

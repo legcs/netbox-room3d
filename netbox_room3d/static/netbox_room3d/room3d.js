@@ -578,6 +578,8 @@ class Viewer {
     this.cables = [];
     this.selectedCable = null;
     this.hoverCableId = null;
+    this.linkCables = null;       // cables of the selected end-to-end link
+    this.hoverLinkCables = null;  // cables of the link under the pointer in the table
     this.cableFilter = null;
     this.draft = null;
 
@@ -762,6 +764,20 @@ class Viewer {
     if (this.scene) this.drawCables();
   }
 
+  // The cables of an end-to-end link, highlighted together (ids, or null)
+  selectLink(ids) {
+    this.linkCables = ids ? new Set(ids) : null;
+    if (this.scene) this.drawCables();
+  }
+
+  hoverLink(ids) {
+    const key = ids ? ids.join(',') : null;
+    if (key === this.hoverLinkKey) return;
+    this.hoverLinkKey = key;
+    this.hoverLinkCables = ids ? new Set(ids) : null;
+    if (this.scene) this.drawCables();
+  }
+
   // Thin lines for all cables; with a filter, only the filtered ones, thicker;
   // the cable under the pointer in the table and the selected one stand out
   drawCables() {
@@ -775,6 +791,10 @@ class Viewer {
       if (cable.id === this.selectedCable) {
         object = makeTube(points, 0.025, this.colors.cableSelected);
       } else if (cable.id === this.hoverCableId) {
+        object = makeTube(points, 0.02, this.colors.cableSelected, 0.7);
+      } else if (this.linkCables?.has(cable.id)) {
+        object = makeTube(points, 0.022, this.colors.cableSelected);
+      } else if (this.hoverLinkCables?.has(cable.id)) {
         object = makeTube(points, 0.02, this.colors.cableSelected, 0.7);
       } else if (outside) {
         continue;
@@ -1213,6 +1233,44 @@ function cableState(cable) {
   return { key: 'ok', icon: 'mdi-check-circle-outline', cls: 'text-success', text: t('Up to date'), rank: 2 };
 }
 
+// What an end-to-end link needs: {key: problem | unsynced | ok, icon, cls, text}
+function linkState(link) {
+  if (!link.complete) {
+    return { key: 'problem', icon: 'mdi-link-variant-off', cls: 'text-warning', text: t('The path does not reach another device') };
+  }
+  if (link.too_long) {
+    return { key: 'problem', icon: 'mdi-alert', cls: 'text-danger',
+             text: t('Longer than the {n} m the link allows', { n: fmt(link.max_length) }) };
+  }
+  if (link.over_loss) {
+    return { key: 'problem', icon: 'mdi-alert', cls: 'text-danger',
+             text: t('Loss of {loss} dB, over the {max} dB allowed', { loss: fmt(link.loss, 2), max: fmt(link.max_loss, 1) }) };
+  }
+  if (link.too_many_connections) {
+    return { key: 'problem', icon: 'mdi-alert', cls: 'text-danger',
+             text: t('More than {n} connections', { n: fmt(link.max_connections) }) };
+  }
+  if (link.unknown) {
+    return { key: 'unsynced', icon: 'mdi-help-circle-outline', cls: 'text-warning',
+             text: tn(link.unknown, '{n} cable without a length', '{n} cables without a length') };
+  }
+  return { key: 'ok', icon: 'mdi-check-circle-outline', cls: 'text-success', text: t('Within limits') };
+}
+
+// End-to-end links listed in the side panel; `isHere(end)` tells the end on the selected object
+function linkList(links, isHere) {
+  return `<div class="list-group list-group-flush room3d-cable-list">${links.map((link) => {
+    const state = linkState(link);
+    const other = isHere(link.a) ? link.b : link.a;
+    const name = other ? `${other.device_name} ${other.port}` : t('nothing at the end');
+    const length = link.length !== null ? metres(link.length) : '—';
+    return `<button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-1 py-1" data-link="${escapeHtml(link.id)}">`
+      + `<i class="mdi ${state.icon} ${state.cls}" title="${escapeHtml(state.text)}"></i>`
+      + `<span class="text-truncate flex-fill">${escapeHtml(name)}</span>`
+      + `<span class="text-secondary text-nowrap">${tn(link.cable_ids.length, '{n} cable', '{n} cables')} · ${length}</span></button>`;
+  }).join('')}</div>`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Side panel: details of what is selected
 // ---------------------------------------------------------------------------------------------
@@ -1298,6 +1356,13 @@ function detailActions(kind, data) {
   return `<div class="d-flex flex-wrap gap-1 mt-3">${buttons.join('')}</div>`;
 }
 
+// The links with an end on the selected object, when there are any
+function linksSection(isHere) {
+  const links = (app.cables?.links || []).filter((link) => isHere(link.a) || isHere(link.b));
+  if (!links.length) return '';
+  return `<div class="room3d-subtitle">${t('End-to-end links')} (${links.length})</div>${linkList(links, isHere)}`;
+}
+
 function rackDetails(rack) {
   const viewer = app.viewer;
   const cables = (app.cables?.cables || []).filter((cable) => [cable.a, cable.b].some((end) => end?.rack_id === rack.id));
@@ -1313,6 +1378,7 @@ function rackDetails(rack) {
     + `</table>`
     + `<div class="room3d-subtitle">${t('Front elevation')}</div>${rackElevation(rack)}`
     + `<div class="room3d-subtitle">${t('Cables')} (${cables.length})</div>${cableList(cables, other)}`
+    + linksSection((end) => end?.rack_id === rack.id)
     + detailActions('rack', rack);
 }
 
@@ -1328,6 +1394,7 @@ function deviceDetails(device, rack) {
     + attr(t('Status'), statusBadge(device.status_label, device.status_color))
     + `</table>`
     + `<div class="room3d-subtitle">${t('Cables')} (${cables.length})</div>${cableList(cables, other)}`
+    + linksSection((end) => end?.device === device.id)
     + detailActions('device', device);
 }
 
@@ -1365,6 +1432,11 @@ infoBody.addEventListener('click', (event) => {
     event.preventDefault();
     const [kind, id] = select.dataset.select.split(':');
     selectItem(kind, Number(id), false);
+    return;
+  }
+  const link = event.target.closest('[data-link]');
+  if (link) {
+    app.cables?.focusLink(link.dataset.link);
     return;
   }
   const cable = event.target.closest('[data-cable]');
@@ -1792,6 +1864,8 @@ class CablePanel {
     this.synced = new Set();   // cables whose length in NetBox is the computed one
     this.trays = [];
     this.order = [];
+    this.links = [];
+    this.selectedLink = null;
     this.search = '';
     this.show = 'all';         // all, problems or unsynced
     this.sort = { key: null, dir: 1 };
@@ -1835,6 +1909,18 @@ class CablePanel {
       const id = Number(row.dataset.cable);
       this.selectCable(this.viewer.selectedCable === id ? null : id);
     });
+    const linkRows = $('room3d-links');
+    linkRows.addEventListener('click', (event) => {
+      if (event.target.closest('a')) return;
+      const row = event.target.closest('tr[data-link]');
+      if (row) this.selectLink(this.selectedLink === row.dataset.link ? null : row.dataset.link);
+    });
+    linkRows.addEventListener('mouseover', (event) => {
+      const row = event.target.closest('tr[data-link]');
+      const link = row && this.links.find((item) => item.id === row.dataset.link);
+      this.viewer.hoverLink(link ? link.cable_ids : null);
+    });
+    linkRows.addEventListener('mouseleave', () => this.viewer.hoverLink(null));
     $('room3d-trays').addEventListener('click', (event) => {
       if (event.target.closest('a')) return;
       const row = event.target.closest('tr[data-tray]');
@@ -1913,12 +1999,17 @@ class CablePanel {
     this.cables = report.cables;
     this.trays = report.trays;
     this.order = report.order;
+    this.links = report.links || [];
+    const kept = this.links.find((link) => link.id === this.selectedLink);
+    this.selectedLink = kept ? kept.id : null;
+    this.viewer.linkCables = kept ? new Set(kept.cable_ids) : null;
     this.viewer.cableFilter = this.filterIds(report.cables);
     this.viewer.setCables(report.cables);
     this.viewer.setTrayReport(report.trays);
     this.render();
     this.renderTrays();
     this.renderOrder();
+    this.renderLinks();
     app.overview?.render();
     this.viewer.refreshDetails();
   }
@@ -1940,6 +2031,52 @@ class CablePanel {
     this.selectCable(id);
     this.body.querySelector(`tr[data-cable="${id}"]`)
       ?.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'nearest' });
+  }
+
+  selectLink(id) {
+    this.selectedLink = id;
+    const link = this.links.find((item) => item.id === id);
+    this.viewer.selectLink(link ? link.cable_ids : null);
+    this.renderLinks();
+  }
+
+  // From the side panel: the link, selected, in view in its table
+  focusLink(id) {
+    switchTab('links');
+    this.selectLink(id);
+    $('room3d-links').querySelector(`tr[data-link="${id}"]`)
+      ?.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'nearest' });
+  }
+
+  renderLinks() {
+    const links = this.links;
+    $('room3d-link-count').textContent = fmt(links.length);
+    const problems = links.filter((link) => linkState(link).key === 'problem').length;
+    const status = $('room3d-link-status');
+    status.textContent = problems ? tn(problems, '{n} link needs attention', '{n} links need attention') : '';
+    status.classList.toggle('text-danger', problems > 0);
+    const end = (side) => (side
+      ? `<a href="${escapeHtml(side.url)}">${escapeHtml(side.device_name)}</a> `
+        + `<span class="text-secondary">${escapeHtml(side.port)}${side.rack ? ` (${escapeHtml(side.rack)})` : ''}</span>`
+      : `<span class="text-secondary">${t('nothing at the end')}</span>`);
+    $('room3d-links').innerHTML = links.map((link) => {
+      const state = linkState(link);
+      const length = link.length !== null ? metres(link.length) : `≥ ${metres(link.partial_length)}`;
+      const limit = link.max_length ? ` <span class="text-secondary">/ ${fmt(link.max_length)} m</span>` : '';
+      const loss = link.loss !== null
+        ? `${fmt(link.loss, 2)} dB${link.max_loss ? ` <span class="text-secondary">/ ${fmt(link.max_loss, 1)}</span>` : ''}`
+        : '<span class="text-secondary">—</span>';
+      const cables = link.cables.map((cable) => (
+        `${escapeHtml(cable.label)}${cable.length !== null ? ` <span class="text-secondary">${metres(cable.length)}</span>` : ''}`
+      )).join(' · ');
+      return `<tr data-link="${escapeHtml(link.id)}" class="${link.id === this.selectedLink ? 'room3d-selected' : ''}">`
+        + `<td><i class="mdi ${state.icon} ${state.cls}" title="${escapeHtml(state.text)}"></i></td>`
+        + `<td>${end(link.a)}</td><td>${end(link.b)}</td>`
+        + `<td class="small">${cables}</td>`
+        + `<td>${link.panels.map(escapeHtml).join(', ') || '—'}${link.passes ? ` <span class="text-secondary">(${fmt(link.passes)})</span>` : ''}</td>`
+        + `<td class="text-end text-nowrap ${link.too_long ? 'text-danger fw-bold' : ''}">${length}${limit}</td>`
+        + `<td class="text-end text-nowrap ${link.over_loss ? 'text-danger fw-bold' : ''}">${loss}</td></tr>`;
+    }).join('') || `<tr><td colspan="7" class="text-secondary">${t('No link goes through a patch panel in this room.')}</td></tr>`;
   }
 
   renderTrays() {
@@ -2181,6 +2318,12 @@ class Overview {
         issues.push(['danger', 'mdi-tray-full',
                      t('Tray {name} is {fill} % full, over {max} %', { name: tray.name, fill: fmt(tray.fill, 1), max: fmt(tray.max_fill) }),
                      `tray:${tray.id}`]);
+      }
+      const badLinks = (app.cables?.links || []).filter((link) => linkState(link).key === 'problem').length;
+      if (badLinks) {
+        issues.push(['danger', 'mdi-link-variant',
+                     tn(badLinks, '{n} end-to-end link needs attention', '{n} end-to-end links need attention'),
+                     'tab:links']);
       }
       if (unsynced) {
         issues.push(['warning', 'mdi-sync',

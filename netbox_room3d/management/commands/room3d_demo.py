@@ -2,7 +2,8 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from dcim.models import (
-    Cable, Device, DeviceRole, DeviceType, Interface, Location, Manufacturer, Rack, RackRole, Site,
+    Cable, Device, DeviceRole, DeviceType, FrontPort, Interface, Location, Manufacturer, PortMapping, Rack, RackRole,
+    RearPort, Site,
 )
 
 from netbox_room3d.models import CableTray, RackPlacement, Room
@@ -105,16 +106,16 @@ class Command(BaseCommand):
             f'Room {room} (id {room.pk}): {room.placements.count()} racks placed, {created_devices} devices created.'
         ))
 
-        # Cable trays: one ladder above each row, a link between them and a run under the floor
+        # Cable trays: one ladder above each row, a link between them and a run under the floor. Only in a room
+        # without trays: trays deleted or changed since the first run are left as they are.
         trays = 0
-        for name, elevation, path in (
+        demo_trays = () if CableTray.objects.filter(room=room).exists() else (
             ('Overhead A', 2300, [[900, 1500], [4700, 1500]]),
             ('Overhead B', 2300, [[900, 3700], [4700, 3700]]),
             ('Cross link', 2450, [[900, 1500], [900, 3700]]),
             ('Underfloor', -300, [[2800, 900], [2800, 4300]]),
-        ):
-            if CableTray.objects.filter(room=room, name=name).exists():
-                continue
+        )
+        for name, elevation, path in demo_trays:
             tray = CableTray(room=room, name=name, elevation=elevation, path=path)
             tray.full_clean()
             tray.save()
@@ -146,3 +147,37 @@ class Command(BaseCommand):
         cables += connect(device('srv-a01-02'), 'eth0', device('tor-a01-01'), 'eth1')
 
         self.stdout.write(self.style.SUCCESS(f'{trays} cable trays and {cables} cables created.'))
+
+        # Links through patch panels: a copper one and a fibre one, from row A to row B. Each goes server ->
+        # patch panel of its row -> trunk across the room -> patch panel of the other row -> server.
+        def panel_port(panel, number, kind):
+            rear, _ = RearPort.objects.get_or_create(device=panel, name=f'R{number}', defaults={'type': kind, 'positions': 1})
+            front, _ = FrontPort.objects.get_or_create(device=panel, name=f'F{number}', defaults={'type': kind, 'positions': 1})
+            PortMapping.objects.get_or_create(
+                device=panel, front_port=front, rear_port=rear,
+                defaults={'front_port_position': 1, 'rear_port_position': 1},
+            )
+            return front, rear
+
+        def link(a_name, b_name, port, panels, kind, cable_type):
+            a, b = device(a_name), device(b_name)
+            panel_a, panel_b = device(panels[0]), device(panels[1])
+            if None in (a, b, panel_a, panel_b):
+                return 0
+            front_a, rear_a = panel_port(panel_a, 1, kind)
+            front_b, rear_b = panel_port(panel_b, 1, kind)
+            end_a = Interface.objects.get_or_create(device=a, name=port, defaults={'type': interface_type})[0]
+            end_b = Interface.objects.get_or_create(device=b, name=port, defaults={'type': interface_type})[0]
+            made = 0
+            for first, second in ((end_a, front_a), (rear_a, rear_b), (front_b, end_b)):
+                if first.cable_id or second.cable_id:
+                    continue
+                Cable(a_terminations=[first], b_terminations=[second], type=cable_type).save()
+                made += 1
+            return made
+
+        interface_type = '1000base-t'
+        links = link('srv-a05-02', 'srv-b05-02', 'eth1', ('pp-a03-01', 'pp-b03-01'), '8p8c', 'cat6')
+        interface_type = '10gbase-x-sfpp'
+        links += link('srv-a01-03', 'sto-b02-15', 'fc0', ('pp-a03-02', 'pp-b03-02'), 'lc', 'mmf-om4')
+        self.stdout.write(self.style.SUCCESS(f'{links} cables of links through patch panels created.'))
