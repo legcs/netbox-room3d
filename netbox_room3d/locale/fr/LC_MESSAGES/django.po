@@ -1,0 +1,734 @@
+# French translation of netbox-room3d.
+# Written by hand; checked and compiled by tools/i18n.mjs.
+msgid ""
+msgstr ""
+"Project-Id-Version: netbox-room3d\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+# --- Objects and their fields ---
+
+msgid "room"
+msgstr "salle"
+
+msgid "rooms"
+msgstr "salles"
+
+msgid "Room"
+msgstr "Salle"
+
+msgid "Rooms"
+msgstr "Salles"
+
+msgid "Rooms 3D"
+msgstr "Salles 3D"
+
+msgid "Room (ID)"
+msgstr "Salle (ID)"
+
+msgid "rack placement"
+msgstr "placement de baie"
+
+msgid "rack placements"
+msgstr "placements de baie"
+
+msgid "Rack placement"
+msgstr "Placement de baie"
+
+msgid "Rack placements"
+msgstr "Placements de baie"
+
+msgid "cable tray"
+msgstr "goulotte"
+
+msgid "cable trays"
+msgstr "goulottes"
+
+msgid "Cable tray"
+msgstr "Goulotte"
+
+msgid "Cable trays"
+msgstr "Goulottes"
+
+msgid "Tray"
+msgstr "Goulotte"
+
+msgid "Trays"
+msgstr "Goulottes"
+
+msgid "rack"
+msgstr "baie"
+
+msgid "Rack"
+msgstr "Baie"
+
+msgid "Rack (ID)"
+msgstr "Baie (ID)"
+
+msgid "location"
+msgstr "emplacement"
+
+msgid "Location"
+msgstr "Emplacement"
+
+msgid "Location (ID)"
+msgstr "Emplacement (ID)"
+
+msgid "Site"
+msgstr "Site"
+
+msgid "Site (ID)"
+msgstr "Site (ID)"
+
+msgid "name"
+msgstr "nom"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "type"
+msgstr "type"
+
+msgid "Type"
+msgstr "Type"
+
+msgid "carries"
+msgstr "contenu"
+
+msgid "Carries"
+msgstr "Contenu"
+
+msgid "path"
+msgstr "tracé"
+
+msgid "Tray path"
+msgstr "Tracé"
+
+msgid "rotation"
+msgstr "rotation"
+
+msgid "Rotation"
+msgstr "Rotation"
+
+msgid "cable side"
+msgstr "côté des câbles"
+
+msgid "Cable side"
+msgstr "Côté des câbles"
+
+msgid "cable face"
+msgstr "face des câbles"
+
+msgid "Cable face"
+msgstr "Face des câbles"
+
+msgid "width (mm)"
+msgstr "largeur (mm)"
+
+msgid "Width (mm)"
+msgstr "Largeur (mm)"
+
+msgid "Width"
+msgstr "Largeur"
+
+msgid "depth (mm)"
+msgstr "profondeur (mm)"
+
+msgid "Depth (mm)"
+msgstr "Profondeur (mm)"
+
+msgid "Depth"
+msgstr "Profondeur"
+
+msgid "height (mm)"
+msgstr "hauteur (mm)"
+
+msgid "Height (mm)"
+msgstr "Hauteur (mm)"
+
+msgid "Height"
+msgstr "Hauteur"
+
+msgid "raised floor (mm)"
+msgstr "faux plancher (mm)"
+
+msgid "Raised floor (mm)"
+msgstr "Faux plancher (mm)"
+
+msgid "tile size (mm)"
+msgstr "taille de dalle (mm)"
+
+msgid "Tile size (mm)"
+msgstr "Taille de dalle (mm)"
+
+msgid "elevation (mm)"
+msgstr "élévation (mm)"
+
+msgid "Elevation (mm)"
+msgstr "Élévation (mm)"
+
+msgid "Elevation"
+msgstr "Élévation"
+
+msgid "Length (mm)"
+msgstr "Longueur (mm)"
+
+msgid "Length (m)"
+msgstr "Longueur (m)"
+
+msgid "Length"
+msgstr "Longueur"
+
+msgid "X (mm)"
+msgstr "X (mm)"
+
+msgid "Y (mm)"
+msgstr "Y (mm)"
+
+# --- Help texts of the fields ---
+
+msgid "Size of the room along the X axis"
+msgstr "Dimension de la salle le long de l'axe X"
+
+msgid "Size of the room along the Y axis"
+msgstr "Dimension de la salle le long de l'axe Y"
+
+msgid "From the floor the racks stand on to the ceiling"
+msgstr "Du sol sur lequel reposent les baies jusqu'au plafond"
+
+msgid "Depth of the void under the floor, 0 if there is none"
+msgstr "Profondeur du vide sous le plancher, 0 s'il n'y en a pas"
+
+msgid "Size of a floor tile, used as the grid of the room"
+msgstr "Taille d'une dalle de plancher, qui sert de grille à la salle"
+
+msgid "Centre of the rack along the width of the room"
+msgstr "Centre de la baie dans la largeur de la salle"
+
+msgid "Centre of the rack along the depth of the room"
+msgstr "Centre de la baie dans la profondeur de la salle"
+
+msgid "Direction faced by the front of the rack, clockwise seen from above"
+msgstr "Direction de l'avant de la baie, dans le sens horaire vu de dessus"
+
+msgid "Side of the rack its cables run along, seen from the front"
+msgstr "Côté de la baie le long duquel courent ses câbles, vu de face"
+
+msgid "Face of the rack its cables are plugged on and leave from"
+msgstr "Face de la baie où ses câbles sont branchés et d'où ils partent"
+
+msgid "Height of the bottom of the tray above the floor; negative under a raised floor"
+msgstr "Hauteur du fond de la goulotte au-dessus du sol ; négative sous un faux plancher"
+
+msgid "Height of the sides of the tray"
+msgstr "Hauteur des flancs de la goulotte"
+
+msgid "Points the tray goes through, as [x, y] in millimetres"
+msgstr "Points par lesquels passe la goulotte, sous la forme [x, y] en millimètres"
+
+msgid "Reserve the tray for data or for power cables to keep them apart"
+msgstr "Réserver la goulotte aux câbles de données ou de courant fort pour les séparer"
+
+msgid "One point per line, as \"X, Y\" in millimetres from the origin of the room"
+msgstr "Un point par ligne, sous la forme « X, Y » en millimètres depuis l'origine de la salle"
+
+# --- Choices ---
+
+msgid "0° (front towards Y = 0)"
+msgstr "0° (avant vers Y = 0)"
+
+msgid "90° (front towards X max)"
+msgstr "90° (avant vers X max)"
+
+msgid "180° (front towards Y max)"
+msgstr "180° (avant vers Y max)"
+
+msgid "270° (front towards X = 0)"
+msgstr "270° (avant vers X = 0)"
+
+msgid "Cable ladder"
+msgstr "Échelle à câbles"
+
+msgid "Wire basket"
+msgstr "Chemin de câbles en fil"
+
+msgid "Trunking"
+msgstr "Goulotte fermée"
+
+msgid "Conduit"
+msgstr "Conduit"
+
+msgid "Any cable"
+msgstr "Tout câble"
+
+msgid "Data only"
+msgstr "Données seulement"
+
+msgid "Power only"
+msgstr "Courant fort seulement"
+
+msgid "Right"
+msgstr "Droite"
+
+msgid "Left"
+msgstr "Gauche"
+
+msgid "Front"
+msgstr "Avant"
+
+msgid "Rear"
+msgstr "Arrière"
+
+msgid "Right side"
+msgstr "Côté droit"
+
+msgid "Left side"
+msgstr "Côté gauche"
+
+msgid "front"
+msgstr "avant"
+
+msgid "rear"
+msgstr "arrière"
+
+msgid "right side"
+msgstr "côté droit"
+
+msgid "left side"
+msgstr "côté gauche"
+
+# --- Forms, lists and panels ---
+
+msgid "Add"
+msgstr "Ajouter"
+
+msgid "Dimensions"
+msgstr "Dimensions"
+
+msgid "Floor"
+msgstr "Plancher"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Cables"
+msgstr "Câbles"
+
+msgid "Ownership"
+msgstr "Propriété"
+
+msgid "Racks placed"
+msgstr "Baies placées"
+
+msgid "3D view"
+msgstr "Vue 3D"
+
+msgid "Describe the room"
+msgstr "Décrire la salle"
+
+# --- Errors ---
+
+msgid "Rack {rack} is in site {site}, not in the site of this room."
+msgstr "La baie {rack} est sur le site {site}, pas sur celui de cette salle."
+
+msgid "Rack {rack} is in location {location}, which is not part of this room."
+msgstr "La baie {rack} est dans l'emplacement {location}, qui ne fait pas partie de cette salle."
+
+msgid "The rack does not fit within the width of the room."
+msgstr "La baie dépasse de la largeur de la salle."
+
+msgid "The rack does not fit within the depth of the room."
+msgstr "La baie dépasse de la profondeur de la salle."
+
+msgid "The rack would overlap rack {rack}."
+msgstr "La baie chevaucherait la baie {rack}."
+
+msgid "The path needs at least two points, each made of an X and a Y."
+msgstr "Le tracé doit avoir au moins deux points, chacun fait d'un X et d'un Y."
+
+msgid "Two consecutive points of the path are identical."
+msgstr "Deux points consécutifs du tracé sont identiques."
+
+msgid "Point ({x}, {y}) is outside the room."
+msgstr "Le point ({x}, {y}) est hors de la salle."
+
+msgid "The tray would be above the ceiling."
+msgstr "La goulotte serait au-dessus du plafond."
+
+msgid "The tray would be below the raised floor void."
+msgstr "La goulotte serait sous le vide du faux plancher."
+
+msgid "Line {number}: \"X, Y\" expected."
+msgstr "Ligne {number} : « X, Y » attendu."
+
+msgid "A list of placements is expected."
+msgstr "Une liste de placements est attendue."
+
+msgid "Each placement needs rack, x, y and rotation."
+msgstr "Chaque placement doit donner rack, x, y et rotation."
+
+msgid "Rotation must be 0, 90, 180 or 270."
+msgstr "La rotation doit valoir 0, 90, 180 ou 270."
+
+msgid "Positions cannot be negative."
+msgstr "Les positions ne peuvent pas être négatives."
+
+msgid "This rack appears twice."
+msgstr "Cette baie apparaît deux fois."
+
+msgid "Unknown value for {name}."
+msgstr "Valeur inconnue pour {name}."
+
+msgid "Rack not found."
+msgstr "Baie introuvable."
+
+msgid "Rack {rack} is already placed in {room}."
+msgstr "La baie {rack} est déjà placée dans {room}."
+
+msgid "Racks {a} and {b} overlap."
+msgstr "Les baies {a} et {b} se chevauchent."
+
+msgid "You are not allowed to {action} rack placements."
+msgstr "Vous n'avez pas le droit « {action} » sur les placements de baie."
+
+msgid "You are not allowed to {action} some of these placements."
+msgstr "Vous n'avez pas le droit « {action} » sur certains de ces placements."
+
+msgid "You are not allowed to change cables."
+msgstr "Vous n'avez pas le droit de modifier les câbles."
+
+msgid "Authentication required."
+msgstr "Connexion requise."
+
+msgid "Invalid request."
+msgstr "Requête invalide."
+
+# --- 3D view: toolbar ---
+
+msgid "Perspective"
+msgstr "Perspective"
+
+msgid "Top"
+msgstr "Dessus"
+
+msgid "Labels"
+msgstr "Étiquettes"
+
+msgid "Walls"
+msgstr "Murs"
+
+msgid "Edit layout"
+msgstr "Placer les baies"
+
+msgid "Edit trays"
+msgstr "Modifier les goulottes"
+
+msgid "Draw a tray"
+msgstr "Dessiner une goulotte"
+
+msgid "Click the points of the tray"
+msgstr "Cliquez les points de la goulotte"
+
+msgid "Finish"
+msgstr "Terminer"
+
+msgid "Snap"
+msgstr "Aimantation"
+
+msgid "Snap: tile"
+msgstr "Aimantation : dalle"
+
+msgid "Snap: 100 mm"
+msgstr "Aimantation : 100 mm"
+
+msgid "Snap: 50 mm"
+msgstr "Aimantation : 50 mm"
+
+msgid "Snap: 10 mm"
+msgstr "Aimantation : 10 mm"
+
+msgid "Snap: off"
+msgstr "Aimantation : aucune"
+
+msgid "Undo"
+msgstr "Annuler l'action"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Cancel"
+msgstr "Abandonner"
+
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Loading…"
+msgstr "Chargement…"
+
+msgid "Racks to place"
+msgstr "Baies à placer"
+
+msgid "Racks of this location not placed yet"
+msgstr "Baies de cet emplacement pas encore placées"
+
+# --- 3D view: tables ---
+
+msgid "Cable"
+msgstr "Câble"
+
+msgid "Side A"
+msgstr "Côté A"
+
+msgid "Side B"
+msgstr "Côté B"
+
+msgid "Route"
+msgstr "Trajet"
+
+msgid "To order"
+msgstr "À commander"
+
+msgid "Standard length"
+msgstr "Longueur standard"
+
+msgid "In NetBox"
+msgstr "Dans NetBox"
+
+msgid "Fill in missing lengths"
+msgstr "Renseigner les longueurs manquantes"
+
+msgid "Overwrite all lengths"
+msgstr "Remplacer toutes les longueurs"
+
+msgid "Section"
+msgstr "Section"
+
+msgid "Fill"
+msgstr "Remplissage"
+
+msgid "Order list"
+msgstr "Liste de commande"
+
+msgid "CSV"
+msgstr "CSV"
+
+msgid "Quantity"
+msgstr "Quantité"
+
+msgid "Total"
+msgstr "Total"
+
+msgid "Total (m)"
+msgstr "Total (m)"
+
+msgid "Custom length"
+msgstr "Longueur sur mesure"
+
+msgid "yes"
+msgstr "oui"
+
+msgid "no"
+msgstr "non"
+
+# --- 3D view: script ---
+
+msgid "Model"
+msgstr "Modèle"
+
+msgid "Role"
+msgstr "Rôle"
+
+msgid "Status"
+msgstr "Statut"
+
+msgid "Used"
+msgstr "Occupé"
+
+msgid "Size"
+msgstr "Dimensions"
+
+msgid "Devices"
+msgstr "Appareils"
+
+msgid "Points"
+msgstr "Points"
+
+msgid "Edit"
+msgstr "Modifier"
+
+msgid "Delete"
+msgstr "Supprimer"
+
+msgid "of {n} % allowed"
+msgstr "sur {n} % autorisés"
+
+msgid "{n} % allowed"
+msgstr "{n} % autorisés"
+
+msgid "Drag a rack to move it · R rotate · Arrows nudge · Del remove · Ctrl+Z undo"
+msgstr "Glisser une baie pour la déplacer · R tourner · Flèches décaler · Suppr retirer · Ctrl+Z annuler"
+
+msgid "Click to add a point · Alt for a free angle · Backspace removes the last · Enter finishes · Esc cancels"
+msgstr "Clic pour ajouter un point · Alt pour un angle libre · Retour arrière retire le dernier · Entrée termine · Échap abandonne"
+
+msgid "Click a tray · drag a point, or the tray itself · small points add a point · Del removes the selected point · Ctrl+Z undo"
+msgstr "Cliquer une goulotte · glisser un point, ou la goulotte entière · les petits points en ajoutent un · Suppr retire le point sélectionné · Ctrl+Z annuler"
+
+msgid "{n} racks overlap"
+msgstr "{n} baies se chevauchent"
+
+msgid "Unsaved changes"
+msgstr "Modifications non enregistrées"
+
+msgid "Place in the room"
+msgstr "Placer dans la salle"
+
+msgid "Footprint"
+msgstr "Emprise"
+
+msgid "front at"
+msgstr "avant à"
+
+msgid "Cables leave from"
+msgstr "Départ des câbles"
+
+msgid "Rotate"
+msgstr "Tourner"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "Saving…"
+msgstr "Enregistrement…"
+
+msgid "Save failed"
+msgstr "Échec de l'enregistrement"
+
+msgid "Saved: {created} placed, {updated} moved, {deleted} removed"
+msgstr "Enregistré : {created} placées, {updated} déplacées, {deleted} retirées"
+
+msgid "Discard the changes made to the layout?"
+msgstr "Abandonner les modifications du plan ?"
+
+msgid "Discard the changes made to the trays?"
+msgstr "Abandonner les modifications des goulottes ?"
+
+msgid "Replace the length of every routed cable of this room by the computed one?"
+msgstr "Remplacer la longueur de tous les câbles routés de cette salle par la longueur calculée ?"
+
+msgid "An end is not on a device"
+msgstr "Une extrémité n'est pas sur un appareil"
+
+msgid "An end is outside this room"
+msgstr "Une extrémité est hors de cette salle"
+
+msgid "No tray joins the two racks"
+msgstr "Aucune goulotte ne relie les deux baies"
+
+msgid "No cable tray in this room yet."
+msgstr "Aucune goulotte dans cette salle pour l'instant."
+
+msgid "Nothing to order."
+msgstr "Rien à commander."
+
+msgid "{n} over the limit"
+msgstr "{n} au-dessus de la limite"
+
+msgid "Unspecified"
+msgstr "Non précisé"
+
+msgid "Longer than every standard length"
+msgstr "Plus long que toutes les longueurs standard"
+
+msgid "custom"
+msgstr "sur mesure"
+
+msgid "from rack"
+msgstr "de la baie"
+
+msgid "from device"
+msgstr "de l'appareil"
+
+msgid "through tray"
+msgstr "passant par la goulotte"
+
+msgid "show all"
+msgstr "tout afficher"
+
+msgid "Shorter than the route"
+msgstr "Plus court que le trajet"
+
+msgid "Apply"
+msgstr "Appliquer"
+
+msgid "Over the {n} m this type allows"
+msgstr "Au-delà des {n} m que ce type permet"
+
+msgid "No cable for this selection."
+msgstr "Aucun câble pour cette sélection."
+
+msgid "No cable ends in the racks of this room."
+msgstr "Aucun câble n'aboutit dans les baies de cette salle."
+
+msgid "{n} routed, {total} m to order"
+msgstr "{n} routés, {total} m à commander"
+
+msgid "{n} too short"
+msgstr "{n} trop courts"
+
+msgid "{n} over the limit of their type"
+msgstr "{n} au-delà de la limite de leur type"
+
+msgid "Preview, not saved"
+msgstr "Aperçu, non enregistré"
+
+msgid "Preview"
+msgstr "Aperçu"
+
+msgid "Writing…"
+msgstr "Écriture…"
+
+msgid "{n} lengths written"
+msgstr "{n} longueurs écrites"
+
+msgid "Failed"
+msgstr "Échec"
+
+msgid "Error"
+msgstr "Erreur"
+
+msgid "Power cable"
+msgstr "Câble de courant fort"
+
+msgid "New cable tray"
+msgstr "Nouvelle goulotte"
+
+msgid "Tray {n}"
+msgstr "Goulotte {n}"
+
+msgid "{n} points, {length} m"
+msgstr "{n} points, {length} m"
+
+msgid "Use a negative elevation for a tray under the raised floor."
+msgstr "Utilisez une élévation négative pour une goulotte sous le faux plancher."
+
+msgid "Create"
+msgstr "Créer"
+
+msgid "Remove point"
+msgstr "Retirer le point"
+
+msgid "Delete tray"
+msgstr "Supprimer la goulotte"
+
+msgid "point {n} at X {x}, Y {y}"
+msgstr "point {n} en X {x}, Y {y}"
+
+msgid "Trays saved"
+msgstr "Goulottes enregistrées"
+
+msgid "{racks} racks, {devices} devices"
+msgstr "{racks} baies, {devices} appareils"

@@ -1,0 +1,215 @@
+# netbox-room3d
+
+Plugin NetBox : vue 3D des salles, placement des baies, goulottes, et calcul automatique des longueurs de câble.
+
+- NetBox 4.7 ou plus récent (développé et essayé sur NetBox 4.7.6, netbox-docker 5.1.2).
+- Interface en anglais et en français, selon la langue du compte NetBox.
+
+## Ce que fait le plugin
+
+- **Salles** : la forme d'un emplacement NetBox (largeur, profondeur, hauteur, faux plancher, taille de dalle).
+- **Placement des baies** : position et rotation de chaque baie dans la salle, à la souris dans la vue 3D
+  (aimantation à la grille, détection des chevauchements, annulation, enregistrement en une fois) ou par formulaire.
+- **Vue 3D** : baies à leur taille réelle, appareils à leur U colorés par rôle, vues perspective, dessus et face.
+- **Goulottes** : tracé, élévation (négative sous un faux plancher), section, type, et ce qu'elles ont le droit
+  de porter (tout, données seulement, courant fort seulement). Elles se dessinent et se modifient dans la vue.
+- **Routage des câbles** : chaque câble NetBox entre deux baies de la salle part du milieu de la face de
+  l'appareil, rejoint un coin de la baie (avant ou arrière, droite ou gauche, au choix par baie), monte ou
+  descend jusqu'à la goulotte la plus proche, la suit, et redescend de la même façon. Entre baies voisines,
+  il passe par le dessus des baies.
+- **Longueurs** : trajet, longueur à commander (trajet + marge) et longueur standard au-dessus ; écriture dans
+  le champ longueur des câbles NetBox, à la demande ou automatiquement quand une baie ou une goulotte bouge.
+- **Contrôles** : remplissage des goulottes, séparation courant fort / données, câbles trop longs pour leur
+  type, câbles plus courts que leur trajet.
+- **Liste de commande** par type et longueur standard, avec export CSV.
+- **API REST** sous `/api/plugins/room3d/`.
+
+## Installation
+
+Dans les deux cas, le plugin s'installe comme un paquet Python dans l'environnement de NetBox, puis s'active
+dans la configuration.
+
+### NetBox installé avec netbox-docker
+
+Vérifié avec netbox-docker 5.1.2.
+
+1. Récupérer le plugin dans le dossier de netbox-docker :
+
+   ```
+   cd netbox-docker
+   git clone <adresse du dépôt> plugins/netbox-room3d
+   ```
+
+2. Créer `Dockerfile-plugins` à côté de `docker-compose.yml` (adapter l'étiquette de l'image à votre version) :
+
+   ```dockerfile
+   FROM netboxcommunity/netbox:v4.7-5.1.2
+
+   COPY ./plugins/netbox-room3d /opt/netbox-room3d
+   RUN /usr/local/bin/uv pip install /opt/netbox-room3d
+
+   COPY configuration/configuration.py /etc/netbox/config/configuration.py
+   COPY configuration/plugins.py /etc/netbox/config/plugins.py
+   RUN DEBUG="true" SECRET_KEY="dummydummydummydummydummydummydummydummydummydummydummy" \
+       /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py collectstatic --no-input
+   ```
+
+3. Activer le plugin dans `configuration/plugins.py` :
+
+   ```python
+   PLUGINS = ["netbox_room3d"]
+
+   PLUGINS_CONFIG = {
+       "netbox_room3d": {},
+   }
+   ```
+
+4. Faire utiliser cette image par les services, dans `docker-compose.override.yml` :
+
+   ```yaml
+   services:
+     netbox:
+       image: netbox:room3d
+       pull_policy: never
+       build:
+         context: .
+         dockerfile: Dockerfile-plugins
+     netbox-worker:
+       image: netbox:room3d
+       pull_policy: never
+   ```
+
+5. Construire et démarrer. Les tables du plugin sont créées au démarrage :
+
+   ```
+   docker compose build --no-cache
+   docker compose up -d
+   ```
+
+### NetBox installé classiquement (dans /opt/netbox)
+
+Procédure habituelle des plugins NetBox ; elle n'a pas été essayée telle quelle pour ce plugin.
+
+```
+git clone <adresse du dépôt> /opt/netbox-room3d
+source /opt/netbox/venv/bin/activate
+pip install /opt/netbox-room3d
+echo "/opt/netbox-room3d" >> /opt/netbox/local_requirements.txt
+```
+
+Ajouter `"netbox_room3d"` à `PLUGINS` dans `/opt/netbox/netbox/netbox/configuration.py`, puis :
+
+```
+cd /opt/netbox/netbox
+python3 manage.py migrate
+python3 manage.py collectstatic --no-input
+sudo systemctl restart netbox netbox-rq
+```
+
+### Après l'installation
+
+- Un menu **Salles 3D** apparaît (Salles, Goulottes, Placements de baie).
+- Les droits se donnent comme pour tout objet NetBox : `netbox_room3d | room`, `rack placement`, `cable tray`.
+  L'écriture des longueurs demande le droit de modifier les câbles (`dcim | cable`).
+- Pour une salle d'essai (un site, une salle, dix baies, des appareils, des goulottes et des câbles) :
+
+  ```
+  python3 manage.py room3d_demo
+  ```
+
+### Mise à jour
+
+Récupérer la nouvelle version (`git pull`), puis refaire l'étape de construction (netbox-docker) ou
+`pip install`, `migrate`, `collectstatic` et le redémarrage (installation classique).
+
+## Premiers pas
+
+1. Ouvrir un emplacement NetBox et cliquer **Décrire la salle** : donner ses dimensions en millimètres.
+2. Dans l'onglet **Vue 3D** de la salle, **Placer les baies** : cliquer une baie de la liste pour la poser,
+   la glisser, la tourner (R), choisir d'où partent ses câbles, puis enregistrer.
+3. **Dessiner une goulotte** : cliquer ses points au sol, puis donner son élévation et sa largeur.
+4. Le tableau **Câbles** sous la vue donne les longueurs ; un clic sur une baie, un appareil ou une goulotte
+   ne garde que les câbles concernés.
+
+## Conventions
+
+- L'origine d'une salle est un coin au niveau du sol. X suit la largeur, Y la profondeur. Vue de dessus,
+  l'origine est en haut à gauche, X va vers la droite et Y vers le bas. Toutes les longueurs sont en millimètres.
+- Une rotation de 0° met l'avant de la baie face au mur Y = 0 ; les angles tournent dans le sens horaire vu
+  de dessus.
+- La taille d'une baie vient de ses dimensions extérieures dans NetBox ; à défaut, des valeurs par défaut
+  sont utilisées.
+
+## Réglages
+
+Tous facultatifs, dans `PLUGINS_CONFIG["netbox_room3d"]`. Longueurs en millimètres sauf mention contraire.
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `default_rack_width`, `default_rack_depth` | 600, 1000 | Taille d'une baie sans dimensions extérieures |
+| `default_rack_extra_height` | 150 | Ajouté à la hauteur des U quand la hauteur extérieure manque |
+| `max_rack_to_tray` | 1500 | Distance maximale entre le coin de câblage d'une baie et une goulotte |
+| `tray_junction_tolerance` | 200 | Distance sous laquelle deux goulottes sont reliées |
+| `rack_to_rack`, `rack_to_rack_gap` | `True`, 50 | Passage d'une baie à sa voisine par le dessus |
+| `rack_side_inset` | 40 | Retrait des câbles par rapport aux parois de la baie |
+| `slack_percent`, `termination_slack` | 10, 300 | Longueur à commander = trajet × (1 + %) + 2 × marge d'extrémité |
+| `standard_lengths` | 0,5 à 100 m | Longueurs de câble disponibles à l'achat, en mètres |
+| `max_fill_percent` | 40 | Part de la section d'une goulotte que les câbles peuvent occuper |
+| `cable_diameters`, `default_cable_diameter` | par type, 6 | Diamètre des câbles selon leur type NetBox |
+| `max_lengths` | par type | Longueur maximale selon le type de câble, en mètres |
+
+## Limites connues
+
+- Une salle à la fois : un câble dont une extrémité est hors de la salle n'est pas routé.
+- Pour un câble à plusieurs terminaisons, seule la première de chaque côté est prise en compte.
+- Les limites de longueur de la fibre ne tiennent pas compte du débit des interfaces.
+
+## Développement
+
+Avec netbox-docker, monter le paquet directement dans les conteneurs (`docker-compose.override.yml`), ce qui
+évite de reconstruire l'image à chaque modification :
+
+```yaml
+services:
+  netbox:
+    volumes: &room3d
+      - ../netbox-room3d/netbox_room3d:/opt/netbox/netbox/netbox_room3d
+      - ../netbox-room3d/netbox_room3d/static/netbox_room3d:/opt/netbox/netbox/static/netbox_room3d:ro
+  netbox-worker:
+    volumes: *room3d
+```
+
+- Code Python ou gabarit modifié : `docker compose restart netbox netbox-worker`. Le script de la vue 3D est
+  repris au rechargement de la page.
+- Nouvelle migration (PowerShell) :
+
+  ```
+  docker compose run --rm -T --no-deps -e DEVELOPER=true --entrypoint /opt/netbox/venv/bin/python netbox /opt/netbox/netbox/manage.py makemigrations netbox_room3d
+  ```
+
+- Contrôles du serveur, sur la salle de démonstration, dans une transaction annulée (PowerShell, depuis le
+  dossier de netbox-docker) :
+
+  ```
+  cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_layout.py"
+  cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_routing.py"
+  ```
+
+### Traductions
+
+Les textes sont en anglais dans le code ; la traduction française est dans
+`netbox_room3d/locale/fr/LC_MESSAGES/django.po`. Après avoir changé un texte (Python, gabarit, ou `t('...')`
+dans le script) ou sa traduction :
+
+```
+node tools/i18n.mjs
+```
+
+L'outil signale les textes sans traduction, réécrit `js_strings.py` (les textes du script, traduits par le
+serveur et remis à la page) et compile `django.mo`, sans avoir besoin de gettext. Redémarrer ensuite le
+conteneur `netbox`. Pour un même texte anglais, la traduction de NetBox l'emporte sur celle du plugin : donner
+au texte une formulation propre au plugin quand celle de NetBox ne convient pas.
+
+## Composants tiers
+
+Three.js 0.171 (licence MIT) est embarqué dans `netbox_room3d/static/netbox_room3d/vendor/`, avec sa licence.

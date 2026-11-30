@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netbox-room3d"
+version = "0.1.0"
+description = "3D view of rooms for NetBox: rack placement, cable trays and automatic cable lengths"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+classifiers = [
+    "Framework :: Django",
+    "Programming Language :: Python :: 3",
+]
+
+[tool.setuptools.packages.find]
+include = ["netbox_room3d*"]
+
+[tool.setuptools.package-data]
+netbox_room3d = ["templates/**/*", "static/**/*", "locale/**/*"]
