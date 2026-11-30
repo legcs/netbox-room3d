@@ -126,10 +126,29 @@ Récupérer la nouvelle version (`git pull`), puis refaire l'étape de construct
 
 1. Ouvrir un emplacement NetBox et cliquer **Décrire la salle** : donner ses dimensions en millimètres.
 2. Dans l'onglet **Vue 3D** de la salle, **Placer les baies** : cliquer une baie de la liste pour la poser,
-   la glisser, la tourner (R), choisir d'où partent ses câbles, puis enregistrer.
+   la glisser, la tourner (R), choisir d'où partent ses câbles, puis enregistrer. Les cotes jusqu'aux murs et
+   aux baies voisines s'affichent pendant le déplacement.
 3. **Dessiner une goulotte** : cliquer ses points au sol, puis donner son élévation et sa largeur.
-4. Le tableau **Câbles** sous la vue donne les longueurs ; un clic sur une baie, un appareil ou une goulotte
+4. L'onglet **Câbles** sous la vue donne les longueurs ; un clic sur une baie, un appareil ou une goulotte
    ne garde que les câbles concernés.
+
+## L'interface de la vue 3D
+
+- **Barre d'outils** : le mode (Consultation, Placer les baies, Modifier les goulottes, Dessiner une
+  goulotte), les vues de caméra, les calques affichés, les couleurs (par rôle, par occupation des baies ou par
+  statut), l'outil de mesure, les raccourcis clavier, le panneau latéral et le plein écran. Les réglages
+  d'affichage sont gardés d'une visite à l'autre.
+- **Panneau latéral** : sans sélection, la synthèse de la salle (baies, occupation, câbles routés, mètres à
+  commander, goulottes), les points d'attention cliquables et la légende ; avec une sélection, son détail :
+  élévation de face d'une baie, câbles d'un appareil, remplissage d'une goulotte, avec des actions (centrer,
+  déplacer, modifier, ouvrir dans NetBox).
+- **Dans la vue** : survol, clic pour sélectionner, double-clic pour centrer, barre d'état avec la position
+  du pointeur au sol, outil de mesure accroché aux coins des baies, aux points des goulottes et aux murs.
+- **Onglets sous la vue** : câbles (recherche, tri par colonne, état de chaque câble, filtres « Problèmes » et
+  « À mettre à jour », survol d'une ligne montrant le câble dans la vue), goulottes, liste de commande, baies
+  non placées.
+- **Raccourcis** : `?` pour la liste ; `1` `2` `3` vues, `F` centrer, `L` `W` `T` `C` calques, `M` mesurer,
+  `Échap` désélectionner.
 
 ## Conventions
 

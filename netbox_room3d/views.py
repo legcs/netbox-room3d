@@ -107,9 +107,9 @@ class Room3DView(generic.ObjectView):
         user = request.user
         # Static files are cached for a day by the server: tie their address to the file, so that a new
         # script is fetched as soon as it changes
-        script = Path(__file__).parent / 'static' / 'netbox_room3d' / 'room3d.js'
+        static = Path(__file__).parent / 'static' / 'netbox_room3d'
         return {
-            'static_version': int(script.stat().st_mtime),
+            'static_version': max(int((static / name).stat().st_mtime) for name in ('room3d.js', 'room3d.css')),
             # Texts of the script, in the language of the user
             'room3d_i18n': {text: gettext(text) for text in JS_STRINGS},
             'can_add_tray': user.has_perm('netbox_room3d.add_cabletray'),

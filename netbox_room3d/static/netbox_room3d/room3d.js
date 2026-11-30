@@ -1,4 +1,4 @@
-// 3D viewer and placement editor of a room.
+// 3D view and editors of a room.
 // Draws the scene served by /api/plugins/room3d/rooms/<id>/scene/ and saves layouts to .../rooms/<id>/layout/.
 // Scene lengths are millimetres; the viewer works in metres. Room X -> three x, room Y -> three z, up -> three y.
 import * as THREE from 'three';
@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const MM = 0.001;
 const RAIL_WIDTH = 0.4826; // 19 inches
+const RACK_UNIT = 44.45;   // millimetres
 const HISTORY_LIMIT = 100;
 
 const $ = (id) => document.getElementById(id);
@@ -30,20 +31,108 @@ function t(text, values) {
 const FACES = { front: t('front'), rear: t('rear') };
 const SIDES = { right: t('right side'), left: t('left side') };
 
+// Numbers in the language of the page
+// NetBox keeps <html lang="en">: the language of the user comes from the server
+const LANG = host?.dataset.lang || document.documentElement.lang || navigator.language || 'en';
+const numberFormats = new Map();
+
+function fmt(value, digits = 0) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+  let format = numberFormats.get(digits);
+  if (!format) {
+    format = new Intl.NumberFormat(LANG, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    numberFormats.set(digits, format);
+  }
+  return format.format(value);
+}
+
+// A length in metres, with the tenth when it has one
+function metres(value) {
+  if (value === null || value === undefined) return '—';
+  return `${fmt(value, Number.isInteger(value) ? 0 : 1)} m`;
+}
+
+// A length in millimetres, shown in metres
+function fmtMm(mm, digits = 2) {
+  return `${fmt(mm / 1000, digits)} m`;
+}
+
+// What the page shares between its parts, set up in main()
+const app = {
+  viewer: null, cables: null, overview: null, measure: null, guides: null,
+  editor: null, trayEditor: null, trayTool: null, mode: null,
+};
+
+// Display preferences, kept between visits
+const PREFS_KEY = 'netbox_room3d.view';
+const prefs = { labels: true, walls: true, trays: true, cables: true, colour: 'role', side: true };
+try {
+  Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'));
+} catch (error) {
+  // unreadable preferences: the defaults do
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch (error) {
+    // private browsing: preferences last as long as the page
+  }
+}
+
+const REDUCED_MOTION = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 function isDark() {
   return document.documentElement.getAttribute('data-bs-theme') === 'dark';
 }
 
 function palette() {
   return isDark()
-    ? { background: 0x151a23, floor: 0x222a36, grid: 0x3a4658, wall: 0x5d6b80, frame: 0x2b323d, edge: 0x8794a8,
-        front: 0x4c9aff, device: 0x7c8797, label: '#e6ebf2', labelBg: 'rgba(21,26,35,.85)',
-        selected: 0xffc233, collision: 0xff4d4d, hidden: 0x6b7686,
-        tray: 0xd9a441, cable: 0x35c9b4, cableSelected: 0xff5ad1, draft: 0xffc233 }
-    : { background: 0xf3f5f8, floor: 0xe2e6ec, grid: 0xb9c1cd, wall: 0x8a96a8, frame: 0x3a424f, edge: 0x1f2630,
-        front: 0x206bc4, device: 0x8c97a8, label: '#1f2630', labelBg: 'rgba(255,255,255,.9)',
-        selected: 0xe08a00, collision: 0xd63939, hidden: 0x9aa3b0,
-        tray: 0xb07a1c, cable: 0x0c8f7f, cableSelected: 0xd6249f, draft: 0xe08a00 };
+    ? { background: 0x151a23, floor: 0x1e2530, grid: 0x334052, wall: 0x5d6b80, frame: 0x4a5566, edge: 0x8794a8,
+        post: 0x3a4250, plinth: 0x232932, front: 0x4c9aff, device: 0x6c7789, deviceEdge: 0x07090c,
+        selected: 0xffc233, collision: 0xff4d4d, hidden: 0x6b7686, selectGlow: 0x6a4a00, hoverGlow: 0x23303f,
+        tray: 0xd9a441, cable: 0x35c9b4, cableSelected: 0xff5ad1, draft: 0xffc233, measure: 0xf59f00 }
+    : { background: 0xeef1f5, floor: 0xdfe4ea, grid: 0xc3cad4, wall: 0x8a96a8, frame: 0x5b6573, edge: 0x1f2630,
+        post: 0x3a424f, plinth: 0x262c35, front: 0x206bc4, device: 0x8c97a8, deviceEdge: 0x1b2028,
+        selected: 0xe08a00, collision: 0xd63939, hidden: 0x9aa3b0, selectGlow: 0x5c3c00, hoverGlow: 0x202a38,
+        tray: 0xb07a1c, cable: 0x0c8f7f, cableSelected: 0xd6249f, draft: 0xe08a00, measure: 0xe08a00 };
+}
+
+// Colours NetBox gives by name (statuses)
+const NAMED_COLOURS = {
+  red: '#d63939', orange: '#f76707', yellow: '#f59f00', green: '#2fb344', teal: '#0ca678', cyan: '#17a2b8',
+  blue: '#206bc4', indigo: '#4263eb', purple: '#ae3ec9', pink: '#d6336c', gray: '#868e96', grey: '#868e96',
+  black: '#232e3c', white: '#f1f3f5', 'light-gray': '#adb5bd', 'dark-gray': '#495057', 'dark-red': '#9c1c1c',
+};
+
+function namedColour(name) {
+  return NAMED_COLOURS[name] || NAMED_COLOURS.gray;
+}
+
+function cssColour(value) {
+  return typeof value === 'number' ? `#${value.toString(16).padStart(6, '0')}` : value;
+}
+
+// Occupancy of a rack, in three bands
+const OCCUPANCY_BANDS = [[50, '#2fb344', '< 50 %'], [80, '#f59f00', '50 – 80 %'], [Infinity, '#d63939', '≥ 80 %']];
+
+function occupancyColour(percent) {
+  return OCCUPANCY_BANDS.find(([limit]) => percent < limit)[1];
+}
+
+const COLOUR_MODES = ['role', 'occupancy', 'status'];
+
+// Colour of the panels of a rack, and of a device, in the colour mode of the view
+function rackColour(rack, mode, colors) {
+  if (mode === 'occupancy') return occupancyColour(rack.utilization);
+  if (mode === 'status') return namedColour(rack.status_color);
+  return rack.color || colors.frame;
+}
+
+function deviceColour(device, mode, colors) {
+  if (mode === 'occupancy') return colors.device;
+  if (mode === 'status') return namedColour(device.status_color);
+  return device.color || colors.device;
 }
 
 function escapeHtml(value) {
@@ -83,35 +172,44 @@ function settle(rack, x, y, room, step) {
   rack.y = place(y, d, room.depth);
 }
 
+// Free space around a rack, up to the walls or the nearest rack on each side:
+// {left: [from, to], right, back, front} along X (left, right) and Y (back = towards Y 0, front = towards Y max)
+function clearances(rack, racks, hidden, room) {
+  const [x0, y0, x1, y1] = footprint(rack);
+  let left = 0, right = room.width, back = 0, front = room.depth;
+  const others = racks.filter((other) => other !== rack).map(footprint).concat(hidden);
+  for (const [a0, b0, a1, b1] of others) {
+    const acrossY = Math.min(b1, y1) - Math.max(b0, y0) > 1;
+    const acrossX = Math.min(a1, x1) - Math.max(a0, x0) > 1;
+    if (acrossY && a1 <= x0 + 1) left = Math.max(left, a1);
+    if (acrossY && a0 >= x1 - 1) right = Math.min(right, a0);
+    if (acrossX && b1 <= y0 + 1) back = Math.max(back, b1);
+    if (acrossX && b0 >= y1 - 1) front = Math.min(front, b0);
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  return [
+    [[left, cy], [x0, cy]],
+    [[x1, cy], [right, cy]],
+    [[cx, back], [cx, y0]],
+    [[cx, y1], [cx, front]],
+  ];
+}
+
 // ---------------------------------------------------------------------------------------------
 // Scene objects
 // ---------------------------------------------------------------------------------------------
 
-function makeLabel(text, colors) {
-  const pad = 12;
-  const font = '600 44px Inter, system-ui, sans-serif';
-  const canvas = document.createElement('canvas');
-  let ctx = canvas.getContext('2d');
-  ctx.font = font;
-  canvas.width = Math.ceil(ctx.measureText(text).width) + pad * 2;
-  canvas.height = 64;
-  ctx = canvas.getContext('2d');
-  ctx.font = font;
-  ctx.fillStyle = colors.labelBg;
-  ctx.beginPath();
-  ctx.roundRect(0, 0, canvas.width, canvas.height, 12);
-  ctx.fill();
-  ctx.fillStyle = colors.label;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, pad, canvas.height / 2 + 2);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
-  const height = 0.16;
-  sprite.scale.set(height * canvas.width / canvas.height, height, 1);
-  sprite.renderOrder = 10;
-  return sprite;
+// The 12 edges of a box, appended to `out` as pairs of points
+function pushBoxEdges(out, cx, cy, cz, w, h, d) {
+  const x = w / 2, y = h / 2, z = d / 2;
+  const corner = (sx, sy, sz) => [cx + sx * x, cy + sy * y, cz + sz * z];
+  for (const s of [-1, 1]) {
+    for (const r of [-1, 1]) {
+      out.push(...corner(-1, s, r), ...corner(1, s, r));
+      out.push(...corner(s, -1, r), ...corner(s, 1, r));
+      out.push(...corner(s, r, -1), ...corner(s, r, 1));
+    }
+  }
 }
 
 function makeRoom(room, colors) {
@@ -124,6 +222,7 @@ function makeRoom(room, colors) {
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(w / 2, 0, d / 2);
+  floor.receiveShadow = true;
   group.add(floor);
 
   // Floor tiles, starting from the room origin
@@ -133,7 +232,7 @@ function makeRoom(room, colors) {
   for (let z = 0; z <= d + 1e-6; z += tile) points.push(0, 0.002, z, w, 0.002, z);
   group.add(new THREE.LineSegments(
     new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)),
-    new THREE.LineBasicMaterial({ color: colors.grid, transparent: true, opacity: 0.7 })
+    new THREE.LineBasicMaterial({ color: colors.grid, transparent: true, opacity: 0.6 })
   ));
 
   // Walls: outline of the volume plus faint faces seen from inside only
@@ -145,97 +244,128 @@ function makeRoom(room, colors) {
   walls.add(outline);
   const faces = new THREE.Mesh(
     box,
-    new THREE.MeshBasicMaterial({ color: colors.wall, transparent: true, opacity: 0.08, side: THREE.BackSide,
+    new THREE.MeshBasicMaterial({ color: colors.wall, transparent: true, opacity: 0.07, side: THREE.BackSide,
                                   depthWrite: false })
   );
   faces.position.copy(outline.position);
   walls.add(faces);
   group.add(walls);
 
-  // Origin marker and axes, so that X and Y of the placements can be read off the view
+  // Origin and axes, so that X and Y of the placements can be read off the view
   const axes = new THREE.Group();
+  axes.name = 'axes';
   const arrow = (dir, color) => new THREE.ArrowHelper(dir, new THREE.Vector3(0, 0.01, 0), 0.6, color, 0.12, 0.08);
   axes.add(arrow(new THREE.Vector3(1, 0, 0), 0xd63939));
   axes.add(arrow(new THREE.Vector3(0, 0, 1), 0x2fb344));
-  const lx = makeLabel('X', colors); lx.position.set(0.75, 0.08, 0); axes.add(lx);
-  const ly = makeLabel('Y', colors); ly.position.set(0, 0.08, 0.75); axes.add(ly);
-  axes.name = 'labels-axes';
   group.add(axes);
 
   return group;
 }
 
-function makeRack(rack, colors) {
+function makeRack(rack, colors, mode) {
   const group = new THREE.Group();
   const w = rack.width * MM, d = rack.depth * MM, h = rack.height * MM;
   const rails = rack.rails_height * MM;
   const base = Math.max((h - rails) / 2, 0);
 
-  // Local frame: x across the rack, z along its depth with the front at -z
+  // Local frame: x across the rack, z along its depth with the front at -z.
+  // The body is the translucent volume of the rack; it is what the pointer picks.
+  const baseOpacity = mode === 'role' ? (rack.color ? 0.2 : 0.12) : 0.34;
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color: rack.color || colors.frame, transparent: true, opacity: 0.22,
+    new THREE.MeshStandardMaterial({ color: rackColour(rack, mode, colors), transparent: true, opacity: baseOpacity,
                                      roughness: 0.6, depthWrite: false })
   );
   body.position.y = h / 2;
   body.userData = { kind: 'rack', data: rack, rack };
   group.add(body);
 
+  // Frame: four posts, a roof frame and a plinth
+  const frame = new THREE.MeshStandardMaterial({ color: colors.post, roughness: 0.7, metalness: 0.2 });
+  const post = 0.03;
+  const addBox = (sx, sy, sz, x, y, z, material = frame) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) addBox(post, h, post, sx * (w - post) / 2, h / 2, sz * (d - post) / 2);
+  }
+  for (const sz of [-1, 1]) addBox(w, post, post, 0, h - post / 2, sz * (d - post) / 2);
+  for (const sx of [-1, 1]) addBox(post, post, d, sx * (w - post) / 2, h - post / 2, 0);
+  addBox(w, Math.min(0.06, base || 0.06), d, 0, Math.min(0.06, base || 0.06) / 2, 0,
+         new THREE.MeshStandardMaterial({ color: colors.plinth, roughness: 0.9 }));
+
+  // Outline, coloured when the rack is selected or collides with another in the layout editor
   const edges = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)),
-    new THREE.LineBasicMaterial({ color: colors.edge })
+    new THREE.LineBasicMaterial({ color: colors.edge, transparent: true, opacity: 0.3 })
   );
   edges.position.y = h / 2;
   edges.name = 'edges';
   group.add(edges);
 
-  // Front marker: a coloured frame on the front face and a strip on the floor in front of the rack
-  const front = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.PlaneGeometry(w * 0.96, h * 0.98)),
-    new THREE.LineBasicMaterial({ color: colors.front })
-  );
-  front.position.set(0, h / 2, -d / 2 - 0.004);
-  group.add(front);
-  const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.06), new THREE.MeshBasicMaterial({ color: colors.front }));
+  // Front: a strip on the floor in front of the rack and a bar along the top of the front face
+  const frontMaterial = new THREE.MeshBasicMaterial({ color: colors.front });
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.05), frontMaterial);
   strip.rotation.x = -Math.PI / 2;
-  strip.position.set(0, 0.004, -d / 2 - 0.05);
+  strip.position.set(0, 0.004, -d / 2 - 0.045);
   group.add(strip);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.012, 0.012), frontMaterial);
+  bar.position.set(0, h + 0.008, -d / 2 + post / 2);
+  group.add(bar);
 
   // Corner the cables of the rack run along: right or left seen from the front, on the front or rear face
   const cornerX = (w / 2 - 0.04) * (rack.cable_side === 'left' ? 1 : -1);
   const cornerZ = (d / 2 - 0.04) * (rack.cable_face === 'rear' ? 1 : -1);
   const riser = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.02, 0.02, h, 8),
-    new THREE.MeshBasicMaterial({ color: colors.cable })
+    new THREE.CylinderGeometry(0.008, 0.008, h * 0.96, 6),
+    new THREE.MeshBasicMaterial({ color: colors.cable, transparent: true, opacity: 0.7 })
   );
   riser.position.set(cornerX, h / 2, cornerZ);
   group.add(riser);
 
-  // Devices
+  // Devices: a box each, their face a little lighter, and their edges drawn so that stacked ones stay apart
   const deviceWidth = Math.min(RAIL_WIDTH, w * 0.9);
+  const edgePoints = [];
   for (const device of rack.devices) {
-    const dh = Math.max(device.height * MM - 0.004, 0.01);
+    const dh = Math.max(device.height * MM - 0.003, 0.01);
     const dd = (device.full_depth ? 0.9 : 0.45) * d;
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(deviceWidth, dh, dd),
-      new THREE.MeshStandardMaterial({ color: device.color || colors.device, roughness: 0.55, metalness: 0.1 })
-    );
+    const colour = new THREE.Color(deviceColour(device, mode, colors));
+    const side = new THREE.MeshStandardMaterial({ color: colour, roughness: 0.6, metalness: 0.1 });
+    const face = new THREE.MeshStandardMaterial({ color: colour.clone().offsetHSL(0, -0.05, 0.1), roughness: 0.45 });
+    // Faces of a box: +x, -x, +y, -y, +z (rear), -z (front)
+    const facing = device.face === 'rear' ? 4 : 5;
+    const materials = [side, side, side, side, side, side];
+    materials[facing] = face;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(deviceWidth, dh, dd), materials);
     const inset = 0.03 * d;
     const z = device.full_depth
       ? 0
       : device.face === 'rear' ? d / 2 - inset - dd / 2 : -d / 2 + inset + dd / 2;
-    mesh.position.set(0, base + device.offset * MM + device.height * MM / 2, z);
+    const y = base + device.offset * MM + device.height * MM / 2;
+    mesh.position.set(0, y, z);
+    mesh.castShadow = true;
     mesh.userData = { kind: 'device', data: device, rack };
     group.add(mesh);
+    pushBoxEdges(edgePoints, 0, y, z, deviceWidth + 0.001, dh + 0.001, dd + 0.001);
+  }
+  if (edgePoints.length) {
+    group.add(new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(edgePoints, 3)),
+      new THREE.LineBasicMaterial({ color: colors.deviceEdge, transparent: true, opacity: 0.55 })
+    ));
   }
 
-  const label = makeLabel(rack.name, colors);
-  label.position.set(0, h + 0.16, 0);
-  label.name = 'label';
-  group.add(label);
+  const anchor = new THREE.Object3D();
+  anchor.position.set(0, h + 0.06, 0);
+  anchor.name = 'labelAnchor';
+  group.add(anchor);
 
-  group.userData.rack = rack;
-  group.userData.body = body;
+  group.userData = { rack, body, baseOpacity };
   group.position.set(rack.x * MM, 0, rack.y * MM);
   group.rotation.y = -THREE.MathUtils.degToRad(rack.rotation);
   return group;
@@ -268,6 +398,17 @@ function makeTray(tray, colors) {
   return group;
 }
 
+// Where the name of a tray is shown: above the middle of its longest segment
+function trayLabelPoint(tray) {
+  let best = 0, at = [tray.path[0][0], tray.path[0][1]];
+  for (let i = 0; i < tray.path.length - 1; i++) {
+    const [ax, ay] = tray.path[i], [bx, by] = tray.path[i + 1];
+    const length = Math.hypot(bx - ax, by - ay);
+    if (length > best) { best = length; at = [(ax + bx) / 2, (ay + by) / 2]; }
+  }
+  return new THREE.Vector3(at[0] * MM, (tray.elevation + tray.depth) * MM + 0.02, at[1] * MM);
+}
+
 // Colour of a tray from how full it is: over the limit, close to it (three quarters), or fine
 function fillColour(report, colors) {
   if (!report) return colors.tray;
@@ -281,9 +422,9 @@ function routePoint([x, y, z]) {
 }
 
 // A thick line through `points`: one cylinder per segment
-function makeTube(points, radius, color) {
+function makeTube(points, radius, color, opacity = 1) {
   const group = new THREE.Group();
-  const material = new THREE.MeshBasicMaterial({ color });
+  const material = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
   const up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i], b = points[i + 1];
@@ -314,103 +455,269 @@ function makeHidden(item, colors) {
   return mesh;
 }
 
+// A dimension line on the floor between two plan points (millimetres), with a tick at each end
+function makeDimension(a, b, colour, height = 0.015) {
+  const A = new THREE.Vector3(a[0] * MM, height, a[1] * MM);
+  const B = new THREE.Vector3(b[0] * MM, height, b[1] * MM);
+  const along = B.clone().sub(A);
+  if (along.length() < 1e-6) return new THREE.Group();
+  along.normalize();
+  const tick = new THREE.Vector3(-along.z, 0, along.x).multiplyScalar(0.07);
+  const geometry = new THREE.BufferGeometry().setFromPoints([
+    A, B, A.clone().add(tick), A.clone().sub(tick), B.clone().add(tick), B.clone().sub(tick),
+  ]);
+  const line = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: colour, depthTest: false, transparent: true }));
+  line.renderOrder = 15;
+  return line;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Labels: HTML elements kept over points of the scene, crisp at any zoom
+// ---------------------------------------------------------------------------------------------
+
+function isShown(object) {
+  for (let node = object; node; node = node.parent) if (!node.visible) return false;
+  return true;
+}
+
+class LabelLayer {
+  constructor(el) {
+    this.el = el;
+    this.items = [];
+    this.point = new THREE.Vector3();
+  }
+
+  // `anchor`: an Object3D followed as it moves, or a Vector3. `visible`: a function, or nothing for always.
+  add(anchor, html, { cls = '', tag = 'scene', visible = null, centred = false } = {}) {
+    const node = document.createElement('div');
+    node.className = `room3d-label ${cls}`;
+    node.innerHTML = html;
+    node.style.display = 'none';
+    this.el.appendChild(node);
+    const item = { node, anchor, tag, visible, centred, shown: false };
+    this.items.push(item);
+    return item;
+  }
+
+  clear(tag) {
+    this.items = this.items.filter((item) => {
+      if (item.tag !== tag) return true;
+      item.node.remove();
+      return false;
+    });
+  }
+
+  update(camera, width, height) {
+    for (const item of this.items) {
+      let show = !item.visible || item.visible();
+      if (show) {
+        if (item.anchor.isObject3D) {
+          show = isShown(item.anchor);
+          item.anchor.getWorldPosition(this.point);
+        } else {
+          this.point.copy(item.anchor);
+        }
+        this.point.project(camera);
+        if (this.point.z > 1 || Math.abs(this.point.x) > 1.1 || Math.abs(this.point.y) > 1.1) show = false;
+      }
+      if (!show) {
+        if (item.shown) { item.node.style.display = 'none'; item.shown = false; }
+        continue;
+      }
+      if (!item.shown) { item.node.style.display = ''; item.shown = true; }
+      const x = (this.point.x + 1) / 2 * width, y = (1 - this.point.y) / 2 * height;
+      item.node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${item.centred ? '-50%' : '-100%'})`;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Viewer
 // ---------------------------------------------------------------------------------------------
+
+// Two picked meshes stand for the same thing (the segments of a tray, for instance)
+function sameItem(a, b) {
+  return Boolean(a && b) && a.userData.kind === b.userData.kind && a.userData.data.id === b.userData.data.id;
+}
 
 class Viewer {
   constructor(el) {
     this.el = el;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(this.renderer.domElement);
     this.canvas = this.renderer.domElement;
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.12;
+    this.controls.screenSpacePanning = true;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.01;
     this.controls.addEventListener('change', () => this.requestRender());
+    // Taking the camera in hand stops a move under way
+    this.controls.addEventListener('start', () => { this.anim = null; });
 
+    this.labels = new LabelLayer($('room3d-labels'));
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
     this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.pickables = [];
     this.groups = new Map();
-    this.show = { labels: true, walls: true, trays: true, cables: true };
+    this.trayLabels = new Map();
+    this.attached = new Set();   // objects of the tools (measures, dimensions) kept across rebuilds
+    this.show = { labels: prefs.labels, walls: prefs.walls, trays: prefs.trays, cables: prefs.cables };
+    this.colourMode = COLOUR_MODES.includes(prefs.colour) ? prefs.colour : 'role';
     this.selectedMesh = null;
+    this.selectedKey = null;
+    this.hoverMesh = null;
     this.pending = false;
+    this.anim = null;
     this.cables = [];
     this.selectedCable = null;
+    this.hoverCableId = null;
+    this.cableFilter = null;
     this.draft = null;
 
     // Hooks set by the tray drawing tool
     this.onFloorClick = null;  // ([x, y], event) => void
     this.onFloorMove = null;   // ([x, y], event) => void
 
-    // Hooks set by the editor
-    this.onPick = null;        // (userData or null) => void, replaces the read-only info panel
+    // Hooks set by the editors
+    this.onPick = null;        // (userData or null) => void, replaces the read-only details
     this.onDragStart = null;   // (rack) => bool, true to start dragging it
     this.onDrag = null;        // (rack, x, y) => void, plan millimetres
     this.onDragEnd = null;     // (rack, moved) => void
     this.afterBuild = null;
+    this.onSelect = null;      // (userData or null) => void, after a read-only selection
+    this.tool = null;          // {down, move, up, click, hover}: a tool that takes the pointer
 
     new ResizeObserver(() => this.resize()).observe(el);
     // Capture phase, so that a drag of a rack is claimed before the camera controls see the event
     el.addEventListener('pointerdown', (e) => this.onDown(e), true);
+    el.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     window.addEventListener('pointermove', (e) => this.onMove(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
-    this.canvas.addEventListener('pointerleave', () => { tipEl.style.display = 'none'; });
+    this.canvas.addEventListener('pointerleave', () => {
+      tipEl.style.display = 'none';
+      this.setHover(null);
+      $('room3d-coords').textContent = '';
+    });
 
     // Follow NetBox's light / dark switch
     new MutationObserver(() => { if (this.data) this.build(this.data, false); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
   }
 
+  // Objects of the tools stay in the scene when it is rebuilt
+  attach(object) {
+    this.attached.add(object);
+    this.scene?.add(object);
+    this.requestRender();
+  }
+
+  detach(object) {
+    this.attached.delete(object);
+    object.parent?.remove(object);
+    this.requestRender();
+  }
+
   build(data, resetCamera = true) {
     this.data = data;
     this.colors = palette();
+    const mode = this.colourMode;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(this.colors.background);
     this.pickables = [];
     this.groups = new Map();
+    this.trayLabels = new Map();
     this.selectedMesh = null;
+    this.hoverMesh = null;
+    this.labels.clear('scene');
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x556070, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    sun.position.set(data.room.width * MM * 0.3, data.room.height * MM * 2.5, data.room.depth * MM * 1.4);
-    this.scene.add(sun);
+    const room = data.room;
+    const w = room.width * MM, d = room.depth * MM, h = room.height * MM;
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x556070, 1.45));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(w * 0.2, Math.max(h, 3) * 2.4, d * 1.15);
+    sun.target.position.set(w / 2, 0, d / 2);
+    sun.castShadow = true;
+    const reach = Math.hypot(w, d) * 0.6 + 1;
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: 80 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.02;
+    this.scene.add(sun, sun.target);
 
-    this.roomGroup = makeRoom(data.room, this.colors);
+    this.roomGroup = makeRoom(room, this.colors);
     this.scene.add(this.roomGroup);
+    const axesShown = () => this.show.labels;
+    this.labels.add(new THREE.Vector3(0.78, 0.02, 0), 'X', { cls: 'room3d-label-axis', visible: axesShown, centred: true });
+    this.labels.add(new THREE.Vector3(0, 0.02, 0.78), 'Y', { cls: 'room3d-label-axis', visible: axesShown, centred: true });
     for (const item of data.hidden || []) this.scene.add(makeHidden(item, this.colors));
 
     for (const rack of data.racks) {
-      const group = makeRack(rack, this.colors);
+      const group = makeRack(rack, this.colors, mode);
       this.scene.add(group);
       this.groups.set(rack.id, group);
       group.traverse((o) => { if (o.userData && o.userData.kind) this.pickables.push(o); });
+      const extra = mode === 'occupancy' ? `<span class="room3d-label-extra">${fmt(rack.utilization)} %</span>` : '';
+      this.labels.add(group.getObjectByName('labelAnchor'), `${escapeHtml(rack.name)}${extra}`,
+                      { visible: () => this.show.labels });
     }
 
     this.trayGroup = new THREE.Group();
-    for (const tray of data.trays || []) {
-      const group = makeTray(tray, this.colors);
-      this.trayGroup.add(group);
-      group.traverse((o) => { if (o.userData && o.userData.kind) this.pickables.push(o); });
-    }
+    for (const tray of data.trays || []) this.addTray(tray);
     this.scene.add(this.trayGroup);
-
     this.colourTrays();
 
     this.cableGroup = new THREE.Group();
     this.scene.add(this.cableGroup);
     this.drawCables();
     this.setDraft(this.draft);
+    for (const object of this.attached) this.scene.add(object);
 
     this.applyToggles();
-    if (resetCamera) this.setView('iso');
+    if (resetCamera) this.setView('iso', false);
     this.resize();
+
+    // A rebuild (new colours, saved changes) keeps the read-only selection
+    if (this.selectedKey && !this.onPick && !this.tool && !this.onFloorClick) {
+      const mesh = this.findMesh(this.selectedKey.kind, this.selectedKey.id);
+      if (mesh) this.select(mesh);
+      else this.select(null);
+    }
     if (this.afterBuild) this.afterBuild();
+  }
+
+  addTray(tray) {
+    const group = makeTray(tray, this.colors);
+    this.trayGroup.add(group);
+    group.traverse((o) => { if (o.userData && o.userData.kind) this.pickables.push(o); });
+    const label = this.trayLabels.get(tray.id);
+    if (label) {
+      label.anchor = trayLabelPoint(tray);
+    } else {
+      this.trayLabels.set(tray.id, this.labels.add(trayLabelPoint(tray), escapeHtml(tray.name), {
+        cls: 'room3d-label-tray', visible: () => this.show.labels && this.show.trays,
+      }));
+    }
+    return group;
+  }
+
+  findMesh(kind, id) {
+    return this.pickables.find((object) => object.userData.kind === kind && object.userData.data.id === id) || null;
+  }
+
+  // What the camera frames for a picked mesh: the whole rack, the device, the whole tray
+  focusTarget(mesh) {
+    if (!mesh) return null;
+    if (mesh.userData.kind === 'rack') return this.groups.get(mesh.userData.data.id) || mesh;
+    if (mesh.userData.kind === 'tray') return mesh.parent;
+    return mesh;
   }
 
   // Fill of the trays, from the cable report: {tray id: {fill, max_fill, over, cables, ...}}
@@ -431,7 +738,7 @@ class Viewer {
     this.requestRender();
   }
 
-  // Routes of the cables: thin lines, and a thick one for the selected cable
+  // Routes of the cables
   setCables(cables) {
     this.cables = cables;
     if (!cables.some((cable) => cable.id === this.selectedCable)) this.selectedCable = null;
@@ -449,38 +756,43 @@ class Viewer {
     this.drawCables();
   }
 
+  hoverCable(id) {
+    if (id === this.hoverCableId) return;
+    this.hoverCableId = id;
+    if (this.scene) this.drawCables();
+  }
+
+  // Thin lines for all cables; with a filter, only the filtered ones, thicker;
+  // the cable under the pointer in the table and the selected one stand out
   drawCables() {
     this.cableGroup.clear();
-    const material = new THREE.LineBasicMaterial({ color: this.colors.cable });
+    const material = new THREE.LineBasicMaterial({ color: this.colors.cable, transparent: true, opacity: 0.85 });
     for (const cable of this.cables) {
       if (cable.points.length < 2) continue;
       const points = cable.points.map(routePoint);
-      // With a filter (cables of the selected rack, device or tray), only those are drawn, and thicker
-      if (this.cableFilter) {
-        if (!this.cableFilter.has(cable.id)) continue;
-        if (cable.id !== this.selectedCable) {
-          const tube = makeTube(points, 0.012, this.colors.cable);
-          tube.name = 'selected';
-          this.cableGroup.add(tube);
-          continue;
-        }
-      }
+      const outside = this.cableFilter && !this.cableFilter.has(cable.id);
+      let object;
       if (cable.id === this.selectedCable) {
-        const tube = makeTube(points, 0.025, this.colors.cableSelected);
-        tube.name = 'selected';
-        this.cableGroup.add(tube);
+        object = makeTube(points, 0.025, this.colors.cableSelected);
+      } else if (cable.id === this.hoverCableId) {
+        object = makeTube(points, 0.02, this.colors.cableSelected, 0.7);
+      } else if (outside) {
+        continue;
+      } else if (this.cableFilter) {
+        object = makeTube(points, 0.012, this.colors.cable);
       } else {
-        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
-        line.name = 'route';
-        this.cableGroup.add(line);
+        object = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
+        object.name = 'route';
       }
+      if (!object.name) object.name = 'highlight';
+      this.cableGroup.add(object);
     }
     this.applyCableToggle();
   }
 
   applyCableToggle() {
-    // The selected cable stays visible when the others are hidden
-    for (const child of this.cableGroup.children) child.visible = this.show.cables || child.name === 'selected';
+    // Highlighted cables stay visible when the others are hidden
+    for (const child of this.cableGroup.children) child.visible = this.show.cables || child.name === 'highlight';
     this.requestRender();
   }
 
@@ -501,25 +813,78 @@ class Viewer {
     this.trayGroup.visible = this.show.trays;
     this.applyCableToggle();
     this.roomGroup.getObjectByName('walls').visible = this.show.walls;
-    this.roomGroup.getObjectByName('labels-axes').visible = this.show.labels;
-    for (const group of this.groups.values()) group.getObjectByName('label').visible = this.show.labels;
+    this.roomGroup.getObjectByName('axes').visible = this.show.labels;
+    for (const input of document.querySelectorAll('[data-room3d-toggle]')) {
+      input.checked = Boolean(this.show[input.dataset.room3dToggle]);
+    }
+    Object.assign(prefs, this.show);
+    savePrefs();
     this.requestRender();
   }
 
-  setView(name) {
+  setColourMode(mode) {
+    this.colourMode = COLOUR_MODES.includes(mode) ? mode : 'role';
+    prefs.colour = this.colourMode;
+    savePrefs();
+    if (this.data) this.build(this.data, false);
+  }
+
+  // --- camera ----------------------------------------------------------------------------------
+
+  setView(name, animate = true) {
     const { width, depth, height } = this.data.room;
     const w = width * MM, d = depth * MM, h = height * MM;
-    const centre = new THREE.Vector3(w / 2, Math.min(h, 2.2) / 2, d / 2);
     const span = Math.max(w, d);
-    const position = {
-      iso: new THREE.Vector3(w / 2 - span * 0.6, span * 0.8, d / 2 + span * 0.95),
-      top: new THREE.Vector3(w / 2, span * 1.45, d / 2 + 0.001),
-      front: new THREE.Vector3(w / 2, h * 0.5, d / 2 + span * 1.5),
-    }[name];
-    this.camera.position.copy(position);
-    this.controls.target.copy(name === 'top' ? new THREE.Vector3(w / 2, 0, d / 2) : centre);
-    this.controls.update();
+    const views = {
+      iso: [new THREE.Vector3(w / 2 - span * 0.6, span * 0.8, d / 2 + span * 0.95),
+            new THREE.Vector3(w / 2, Math.min(h, 2.2) / 2, d / 2)],
+      top: [new THREE.Vector3(w / 2, span * 1.45, d / 2 + 0.001), new THREE.Vector3(w / 2, 0, d / 2)],
+      front: [new THREE.Vector3(w / 2, h * 0.5, d / 2 + span * 1.5), new THREE.Vector3(w / 2, Math.min(h, 2.2) / 2, d / 2)],
+    };
+    const [position, target] = views[name] || views.iso;
+    this.moveCamera(position, target, animate);
+  }
+
+  moveCamera(position, target, animate = true) {
+    if (!animate || REDUCED_MOTION) {
+      this.anim = null;
+      this.camera.position.copy(position);
+      this.controls.target.copy(target);
+      this.controls.update();
+      this.requestRender();
+      return;
+    }
+    this.anim = {
+      from: [this.camera.position.clone(), this.controls.target.clone()],
+      to: [position, target],
+      start: null,
+      duration: 450,
+    };
     this.requestRender();
+  }
+
+  // Bring `object` in the middle of the view, close enough to fill it, from the current direction
+  focus(object) {
+    if (!object) return;
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) return;
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const radius = Math.max(sphere.radius, 0.35);
+    const distance = radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) * 1.1;
+    const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+    if (direction.y < 0.3) { direction.y = 0.3; direction.normalize(); }
+    this.moveCamera(sphere.center.clone().add(direction.multiplyScalar(distance)), sphere.center.clone());
+  }
+
+  // F: what is selected, in the view, in an editor, or the whole room
+  focusSelection() {
+    let target = this.focusTarget(this.selectedMesh);
+    if (!target && app.editor?.active && app.editor.selectedId !== null) target = this.groups.get(app.editor.selectedId);
+    if (!target && app.trayEditor?.active && app.trayEditor.selectedId !== null) {
+      target = this.focusTarget(this.findMesh('tray', app.trayEditor.selectedId));
+    }
+    if (target) this.focus(target);
+    else this.setView('iso');
   }
 
   resize() {
@@ -534,13 +899,27 @@ class Viewer {
   requestRender() {
     if (this.pending || !this.scene) return;
     this.pending = true;
-    requestAnimationFrame(() => {
+    requestAnimationFrame((time) => {
       this.pending = false;
-      const moving = this.controls.update();
+      let moving = false;
+      if (this.anim) {
+        const anim = this.anim;
+        if (anim.start === null) anim.start = time;
+        const k = Math.min(1, (time - anim.start) / anim.duration);
+        const eased = 1 - (1 - k) ** 3;
+        this.camera.position.lerpVectors(anim.from[0], anim.to[0], eased);
+        this.controls.target.lerpVectors(anim.from[1], anim.to[1], eased);
+        if (k >= 1) this.anim = null;
+        moving = true;
+      }
+      moving = this.controls.update() || moving;
       this.renderer.render(this.scene, this.camera);
+      this.labels.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight);
       if (moving) this.requestRender();
     });
   }
+
+  // --- racks in the layout editor ----------------------------------------------------------------
 
   // Move the 3D group of a rack to the position held in its data
   syncRack(rack) {
@@ -554,13 +933,17 @@ class Viewer {
   // Colour the outline of each rack: normal, selected or in collision
   markRacks(selectedId, collisions) {
     for (const [id, group] of this.groups) {
-      const colour = collisions.has(id) ? this.colors.collision
-        : id === selectedId ? this.colors.selected : this.colors.edge;
-      group.getObjectByName('edges').material.color.setHex(colour);
-      group.userData.body.material.opacity = id === selectedId ? 0.45 : 0.22;
+      const state = collisions.has(id) ? 'collision' : id === selectedId ? 'selected' : null;
+      const edges = group.getObjectByName('edges');
+      edges.material.color.setHex(state === 'collision' ? this.colors.collision
+        : state ? this.colors.selected : this.colors.edge);
+      edges.material.opacity = state ? 1 : 0.3;
+      group.userData.body.material.opacity = group.userData.baseOpacity + (state ? 0.18 : 0);
     }
     this.requestRender();
   }
+
+  // --- pointer -----------------------------------------------------------------------------------
 
   setRay(event) {
     const rect = this.canvas.getBoundingClientRect();
@@ -602,9 +985,7 @@ class Viewer {
       this.trayGroup.remove(old);
       this.pickables = this.pickables.filter((object) => object.parent !== old);
     }
-    const group = makeTray(tray, this.colors);
-    this.trayGroup.add(group);
-    group.traverse((o) => { if (o.userData && o.userData.kind) this.pickables.push(o); });
+    const group = this.addTray(tray);
     this.requestRender();
     return group;
   }
@@ -615,6 +996,34 @@ class Viewer {
     const point = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.floorPlane, point)) return null;
     return [point.x / MM, point.z / MM];
+  }
+
+  // Position of the pointer on the floor, in the status bar
+  showCoords(event) {
+    const room = this.data?.room;
+    const point = room ? this.floorPoint(event) : null;
+    const el = $('room3d-coords');
+    if (!point || point[0] < 0 || point[1] < 0 || point[0] > room.width || point[1] > room.depth) {
+      el.textContent = '';
+      return;
+    }
+    el.textContent = `X ${fmt(point[0])}  Y ${fmt(point[1])} mm`;
+  }
+
+  // Lighting of a picked mesh: selected, under the pointer, or neither
+  paint(mesh) {
+    const hex = sameItem(mesh, this.selectedMesh) ? this.colors.selectGlow
+      : sameItem(mesh, this.hoverMesh) ? this.colors.hoverGlow : 0x000000;
+    for (const material of [].concat(mesh.material)) material.emissive?.setHex(hex);
+  }
+
+  setHover(mesh) {
+    if (sameItem(mesh, this.hoverMesh) || mesh === this.hoverMesh) return;
+    const old = this.hoverMesh;
+    this.hoverMesh = mesh;
+    if (old) this.paint(old);
+    if (mesh) this.paint(mesh);
+    this.requestRender();
   }
 
   onDown(event) {
@@ -639,6 +1048,7 @@ class Viewer {
   }
 
   onMove(event) {
+    if (event.target === this.canvas && this.data) this.showCoords(event);
     if (this.toolDrag) {
       this.tool.move(event);
       tipEl.style.display = 'none';
@@ -669,7 +1079,10 @@ class Viewer {
       this.canvas.style.cursor = 'crosshair';
       return;
     }
+    // Nothing is picked while the camera turns
+    if (event.buttons) return;
     const object = this.pick(event, !this.onDragStart);
+    this.setHover(object);
     if (!object) {
       tipEl.style.display = 'none';
       this.canvas.style.cursor = '';
@@ -721,60 +1134,259 @@ class Viewer {
     else this.select(object);
   }
 
-  // Read-only selection of a rack or a device
+  onDoubleClick(event) {
+    if (event.target !== this.canvas || this.onFloorClick || (this.tool && this.tool !== app.trayEditor)) return;
+    const object = this.pick(event, !this.onDragStart);
+    if (object) this.focus(this.focusTarget(object));
+  }
+
+  // Read-only selection of a rack, a device or a tray
   select(object) {
-    if (this.selectedMesh) this.selectedMesh.material.emissive?.setHex(0x000000);
+    const previous = this.selectedMesh;
     this.selectedMesh = object;
-    if (!object) {
-      infoEl.classList.add('d-none');
-    } else {
-      object.material.emissive?.setHex(0x1d4f91);
-      showInfo(object.userData);
-    }
+    this.selectedKey = object ? { kind: object.userData.kind, id: object.userData.data.id } : null;
+    if (previous) this.paint(previous);
+    if (object) this.paint(object);
+    if (!object) infoEl.classList.add('d-none');
+    else showInfo(object.userData);
     if (this.onSelect) this.onSelect(object ? object.userData : null);
     this.requestRender();
   }
+
+  // Details shown again with fresh data (cables loaded, lengths written)
+  refreshDetails() {
+    if (this.selectedMesh && !this.onPick && !this.tool && !this.onFloorClick) showInfo(this.selectedMesh.userData);
+  }
 }
 
-function row(label, value) {
+// Select a rack, a device or a tray from elsewhere on the page (tables, side panel), and frame it
+function selectItem(kind, id, focus = true) {
+  const viewer = app.viewer;
+  if (app.mode) return;
+  const mesh = viewer.findMesh(kind, id);
+  if (!mesh) return;
+  if (kind === 'tray' && !viewer.show.trays) {
+    viewer.show.trays = true;
+    viewer.applyToggles();
+  }
+  viewer.select(mesh);
+  if (focus) viewer.focus(viewer.focusTarget(mesh));
+  $('room3d-card').scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'nearest' });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cables: state of each one, shared by the side panel and the table
+// ---------------------------------------------------------------------------------------------
+
+const CABLE_STATUS = {
+  no_device: t('An end is not on a device'),
+  outside: t('An end is outside this room'),
+  no_route: t('No tray joins the two racks'),
+};
+
+// Lengths in metres are compared to the tenth, the precision they are computed with
+function sameLength(a, b) {
+  return a !== null && a !== undefined && b !== null && b !== undefined && Math.abs(a - b) < 0.05;
+}
+
+// What a cable needs: {key: problem | unsynced | info | ok, icon, cls, text, rank}
+function cableState(cable) {
+  if (cable.status === 'no_route') {
+    return { key: 'problem', icon: 'mdi-alert-outline', cls: 'text-danger', text: CABLE_STATUS.no_route, rank: 0 };
+  }
+  if (cable.status !== 'ok') {
+    return { key: 'info', icon: 'mdi-information-outline', cls: 'text-secondary', text: CABLE_STATUS[cable.status] || cable.status, rank: 3 };
+  }
+  if (cable.too_long) {
+    return { key: 'problem', icon: 'mdi-alert', cls: 'text-danger',
+             text: t('Over the {n} m this type allows', { n: fmt(cable.max_length) }), rank: 0 };
+  }
+  if (cable.short) {
+    return { key: 'problem', icon: 'mdi-alert', cls: 'text-danger', text: t('Shorter than the route'), rank: 0 };
+  }
+  if (cable.current === null || cable.current === undefined) {
+    return { key: 'unsynced', icon: 'mdi-circle-outline', cls: 'text-warning', text: t('No length in NetBox yet'), rank: 1 };
+  }
+  if (!sameLength(cable.current, cable.length)) {
+    return { key: 'unsynced', icon: 'mdi-sync', cls: 'text-warning', text: t('Differs from the computed length'), rank: 1 };
+  }
+  return { key: 'ok', icon: 'mdi-check-circle-outline', cls: 'text-success', text: t('Up to date'), rank: 2 };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Side panel: details of what is selected
+// ---------------------------------------------------------------------------------------------
+
+const KIND_LABELS = { rack: t('Rack'), device: t('Device'), tray: t('Cable tray') };
+
+function attr(label, value) {
   if (value === null || value === undefined || value === '') return '';
-  return `<tr><th class="text-secondary fw-normal pe-3">${escapeHtml(label)}</th><td>${value}</td></tr>`;
+  return `<tr><th>${escapeHtml(label)}</th><td>${value}</td></tr>`;
+}
+
+function swatch(colour) {
+  return `<span class="room3d-swatch" style="background:${escapeHtml(cssColour(colour))}"></span>`;
+}
+
+function statusBadge(label, colourName) {
+  if (!label) return '';
+  return `<span class="badge text-white" style="background:${namedColour(colourName)}">${escapeHtml(label)}</span>`;
+}
+
+function bar(percent, colour) {
+  return `<div class="room3d-bar" title="${fmt(percent)} %"><div style="width:${Math.min(100, Math.max(0, percent))}%;background:${colour}"></div></div>`;
+}
+
+// Front elevation of a rack, its devices clickable
+function rackElevation(rack) {
+  const units = rack.u_height || 42;
+  const px = Math.max(4, Math.min(9, Math.floor(300 / units)));
+  const start = rack.starting_unit || 1;
+  const ticks = [];
+  for (let k = 0; k < units; k++) {
+    const number = rack.desc_units ? start + units - 1 - k : start + k;
+    if (number % 5 === 0 || k === 0) {
+      ticks.push(`<span class="room3d-elev-u" style="bottom:${(k + 0.5) * px}px">${number}</span>`);
+    }
+  }
+  const viewer = app.viewer;
+  const devices = rack.devices.map((device) => {
+    const bottom = device.offset / RACK_UNIT * px;
+    const height = Math.max(device.u_height * px - 1, 2);
+    const rear = device.face === 'rear' && !device.full_depth;
+    const colour = cssColour(deviceColour(device, viewer.colourMode, viewer.colors));
+    const title = `${device.name} — U${fmt(device.position)} (${fmt(device.u_height)}U${rear ? `, ${FACES.rear}` : ''})`;
+    const selected = viewer.selectedKey?.kind === 'device' && viewer.selectedKey.id === device.id;
+    return `<button type="button" class="room3d-elev-dev${rear ? ' rear' : ''}${selected ? ' active' : ''}" `
+      + `style="bottom:${bottom.toFixed(1)}px;height:${height}px;--dev:${escapeHtml(colour)}" `
+      + `data-select="device:${device.id}" title="${escapeHtml(title)}">`
+      + `${height >= 11 ? `<span>${escapeHtml(device.name)}</span>` : ''}</button>`;
+  }).join('');
+  return `<div class="room3d-elev-wrap"><div class="room3d-elev" style="height:${units * px}px;--u:${px}px">${ticks.join('')}${devices}</div></div>`;
+}
+
+// Cables listed in the side panel; `other(cable)` gives the end to name, the one away from the selection
+function cableList(cables, other) {
+  if (!app.cables?.loaded) return `<div class="text-secondary small">${t('Loading…')}</div>`;
+  if (!cables.length) return `<div class="text-secondary small">${t('No cable.')}</div>`;
+  const items = cables.slice(0, 60).map((cable) => {
+    const state = cableState(cable);
+    const end = other ? other(cable) : null;
+    const name = end
+      ? `${end.name}${end.rack ? ` (${end.rack})` : ''}`
+      : `${cable.a?.name || '—'} ↔ ${cable.b?.name || '—'}`;
+    return `<button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-1 py-1" data-cable="${cable.id}">`
+      + `<i class="mdi ${state.icon} ${state.cls}" title="${escapeHtml(state.text)}"></i>`
+      + `<span class="text-truncate flex-fill" title="${escapeHtml(cable.label)}">${escapeHtml(name)}</span>`
+      + `<span class="text-secondary text-nowrap">${cable.status === 'ok' ? metres(cable.length) : '—'}</span></button>`;
+  }).join('');
+  const more = cables.length > 60 ? `<div class="text-secondary small mt-1">${t('{n} more in the table', { n: cables.length - 60 })}</div>` : '';
+  return `<div class="list-group list-group-flush room3d-cable-list">${items}</div>${more}`;
+}
+
+function detailActions(kind, data) {
+  const buttons = [
+    `<button type="button" class="btn btn-sm" data-action="focus"><i class="mdi mdi-crosshairs-gps"></i> ${t('Centre')}</button>`,
+  ];
+  if (kind === 'rack' && $('room3d-edit')) {
+    buttons.push(`<button type="button" class="btn btn-sm" data-action="move-rack" data-id="${data.id}"><i class="mdi mdi-cursor-move"></i> ${t('Move')}</button>`);
+  }
+  if (kind === 'tray' && $('room3d-trayedit')) {
+    buttons.push(`<button type="button" class="btn btn-sm" data-action="edit-tray" data-id="${data.id}"><i class="mdi mdi-vector-polyline-edit"></i> ${t('Edit')}</button>`);
+  }
+  buttons.push(`<a class="btn btn-sm" href="${escapeHtml(data.url)}"><i class="mdi mdi-open-in-new"></i> ${t('Open in NetBox')}</a>`);
+  return `<div class="d-flex flex-wrap gap-1 mt-3">${buttons.join('')}</div>`;
+}
+
+function rackDetails(rack) {
+  const viewer = app.viewer;
+  const cables = (app.cables?.cables || []).filter((cable) => [cable.a, cable.b].some((end) => end?.rack_id === rack.id));
+  const other = (cable) => (cable.a?.rack_id === rack.id ? cable.b : cable.a) || cable.b;
+  const occupancy = `${fmt(rack.used_u)} / ${fmt(rack.u_height)} U · ${fmt(rack.utilization)} %${bar(rack.utilization, occupancyColour(rack.utilization))}`;
+  return `<table class="room3d-attrs">`
+    + attr(t('Role'), rack.role ? `${swatch(rack.color || viewer.colors.frame)}${escapeHtml(rack.role)}` : null)
+    + attr(t('Status'), statusBadge(rack.status_label, rack.status_color))
+    + attr(t('Occupancy'), occupancy)
+    + attr(t('Size'), `${fmt(rack.width)} × ${fmt(rack.depth)} × ${fmt(rack.height)} mm`)
+    + attr(t('Position'), `X ${fmt(rack.x)} · Y ${fmt(rack.y)} mm · ${fmt(rack.rotation)}°`)
+    + attr(t('Cables leave from'), `${escapeHtml(FACES[rack.cable_face])}, ${escapeHtml(SIDES[rack.cable_side])}`)
+    + `</table>`
+    + `<div class="room3d-subtitle">${t('Front elevation')}</div>${rackElevation(rack)}`
+    + `<div class="room3d-subtitle">${t('Cables')} (${cables.length})</div>${cableList(cables, other)}`
+    + detailActions('rack', rack);
+}
+
+function deviceDetails(device, rack) {
+  const cables = (app.cables?.cables || []).filter((cable) => [cable.a, cable.b].some((end) => end?.device === device.id));
+  const other = (cable) => (cable.a?.device === device.id ? cable.b : cable.a) || cable.b;
+  const viewer = app.viewer;
+  return `<table class="room3d-attrs">`
+    + attr(t('Rack'), `<a href="#" data-select="rack:${rack.id}">${escapeHtml(rack.name)}</a>`)
+    + attr(t('Position'), `U${fmt(device.position)} · ${fmt(device.u_height)}U · ${escapeHtml(FACES[device.face] || device.face)}`)
+    + attr(t('Model'), escapeHtml(device.model))
+    + attr(t('Role'), device.role ? `${swatch(device.color || viewer.colors.device)}${escapeHtml(device.role)}` : null)
+    + attr(t('Status'), statusBadge(device.status_label, device.status_color))
+    + `</table>`
+    + `<div class="room3d-subtitle">${t('Cables')} (${cables.length})</div>${cableList(cables, other)}`
+    + detailActions('device', device);
+}
+
+function trayDetails(tray) {
+  const report = tray.report;
+  const cables = (app.cables?.cables || []).filter((cable) => cable.trays.includes(tray.id));
+  const fill = report
+    ? `${fmt(report.fill, 1)} % <span class="text-secondary">${escapeHtml(t('of {n} % allowed', { n: fmt(report.max_fill) }))}</span>`
+      + bar(100 * report.fill / report.max_fill, report.over ? '#d63939' : report.fill >= report.max_fill * 0.75 ? '#f59f00' : '#2fb344')
+    : null;
+  return `<table class="room3d-attrs">`
+    + attr(t('Type'), escapeHtml(tray.type))
+    + attr(t('Carries'), escapeHtml(tray.category_label))
+    + attr(t('Fill'), fill)
+    + attr(t('Elevation'), `${fmt(tray.elevation)} mm`)
+    + attr(t('Section'), `${fmt(tray.width)} × ${fmt(tray.depth)} mm`)
+    + attr(t('Length'), fmtMm(tray.length))
+    + `</table>`
+    + `<div class="room3d-subtitle">${t('Cables')} (${cables.length})</div>${cableList(cables, null)}`
+    + detailActions('tray', tray);
 }
 
 function showInfo({ kind, data, rack }) {
-  infoTitle.innerHTML = `<a href="${escapeHtml(data.url)}">${escapeHtml(data.name)}</a>`;
-  let rows;
-  if (kind === 'device') {
-    rows = row(t('Rack'), `<a href="${escapeHtml(rack.url)}">${escapeHtml(rack.name)}</a>`)
-      + row(t('Position'), `U${escapeHtml(data.position)} (${escapeHtml(data.u_height)}U, ${escapeHtml(FACES[data.face] || data.face)})`)
-      + row(t('Model'), escapeHtml(data.model))
-      + row(t('Role'), escapeHtml(data.role))
-      + row(t('Status'), escapeHtml(data.status));
-  } else if (kind === 'tray') {
-    const report = data.report;
-    rows = row(t('Type'), escapeHtml(data.type))
-      + row(t('Carries'), escapeHtml(data.category_label))
-      + (report ? row(t('Cables'), escapeHtml(report.cables)) : '')
-      + (report ? row(t('Fill'), `<span class="${report.over ? 'text-danger fw-bold' : ''}">${escapeHtml(report.fill)} %</span>`
-        + ` <span class="text-secondary">${escapeHtml(t('of {n} % allowed', { n: report.max_fill }))}</span>`) : '')
-      + row(t('Elevation'), `${escapeHtml(data.elevation)} mm`)
-      + row(t('Section'), `${escapeHtml(data.width)} × ${escapeHtml(data.depth)} mm`)
-      + row(t('Length'), `${(data.length / 1000).toFixed(2)} m`)
-      + row(t('Points'), escapeHtml(data.path.length))
-      + row('', `<a href="${escapeHtml(data.url)}edit/">${t('Edit')}</a> · <a href="${escapeHtml(data.url)}delete/">${t('Delete')}</a>`);
-  } else {
-    rows = row(t('Role'), escapeHtml(data.role))
-      + row(t('Status'), escapeHtml(data.status))
-      + row(t('Height'), `${escapeHtml(data.u_height)}U`)
-      + row(t('Used'), `${escapeHtml(data.used_u)}U (${escapeHtml(data.utilization)} %)`)
-      + row(t('Size'), `${Math.round(data.width)} × ${Math.round(data.depth)} × ${Math.round(data.height)} mm`)
-      + row(t('Position'), `X ${escapeHtml(data.x)} mm, Y ${escapeHtml(data.y)} mm, ${escapeHtml(data.rotation)}°`)
-      + row(t('Cables'), `${escapeHtml(FACES[data.cable_face])}, ${escapeHtml(SIDES[data.cable_side])}`)
-      + row(t('Devices'), escapeHtml(data.devices.length));
-  }
-  infoBody.innerHTML = `<table class="table table-sm table-borderless mb-0">${rows}</table>`;
+  infoTitle.innerHTML = `<span class="badge bg-secondary-lt me-2">${escapeHtml(KIND_LABELS[kind])}</span>`
+    + `<a href="${escapeHtml(data.url)}">${escapeHtml(data.name)}</a>`;
+  infoBody.innerHTML = kind === 'device' ? deviceDetails(data, rack) : kind === 'tray' ? trayDetails(data) : rackDetails(data);
   infoEl.classList.remove('d-none');
 }
+
+// Clicks in the details: other objects, cables, actions
+infoBody.addEventListener('click', (event) => {
+  const viewer = app.viewer;
+  const select = event.target.closest('[data-select]');
+  if (select) {
+    event.preventDefault();
+    const [kind, id] = select.dataset.select.split(':');
+    selectItem(kind, Number(id), false);
+    return;
+  }
+  const cable = event.target.closest('[data-cable]');
+  if (cable) {
+    app.cables?.focusCable(Number(cable.dataset.cable));
+    return;
+  }
+  const action = event.target.closest('[data-action]');
+  if (!action) return;
+  if (action.dataset.action === 'focus') viewer.focusSelection();
+  if (action.dataset.action === 'move-rack') {
+    const id = Number(action.dataset.id);
+    app.editor.enter();
+    app.editor.select(id);
+  }
+  if (action.dataset.action === 'edit-tray') {
+    const id = Number(action.dataset.id);
+    app.trayEditor.enter();
+    app.trayEditor.selectedId = id;
+    app.trayEditor.refresh();
+  }
+});
 
 // ---------------------------------------------------------------------------------------------
 // Placement editor
@@ -815,16 +1427,14 @@ class Editor {
   get selected() { return this.data.racks.find((rack) => rack.id === this.selectedId) || null; }
 
   enter() {
+    if (this.active) return;
     this.active = true;
+    setMode('layout');
     this.history = [];
     this.dirty = false;
-    this.editButton.classList.add('d-none');
     this.tools.classList.replace('d-none', 'd-flex');
     $('room3d-help-text').textContent = t('Drag a rack to move it · R rotate · Arrows nudge · Del remove · Ctrl+Z undo');
     $('room3d-help').classList.remove('d-none');
-    $('room3d-unplaced-row').hidden = true;
-    $('room3d-draw')?.classList.add('d-none');
-    $('room3d-trayedit')?.classList.add('d-none');
 
     const viewer = this.viewer;
     viewer.select(null);
@@ -844,17 +1454,16 @@ class Editor {
 
   leave() {
     this.active = false;
+    setMode(null);
     this.selectedId = null;
-    this.editButton.classList.remove('d-none');
     this.tools.classList.replace('d-flex', 'd-none');
     this.pool.classList.add('d-none');
     $('room3d-help').classList.add('d-none');
-    $('room3d-draw')?.classList.remove('d-none');
-    $('room3d-trayedit')?.classList.remove('d-none');
     infoEl.classList.add('d-none');
     const viewer = this.viewer;
     viewer.onPick = viewer.onDragStart = viewer.onDrag = viewer.onDragEnd = viewer.afterBuild = null;
     viewer.markRacks(null, new Set());
+    app.guides?.hide();
     describe(this.data);
   }
 
@@ -900,6 +1509,7 @@ class Editor {
   refresh(panels = true) {
     this.collisions = this.findCollisions();
     this.viewer.markRacks(this.selectedId, this.collisions);
+    app.guides?.show(this.selected);
     this.undoButton.disabled = !this.history.length;
     this.saveButton.disabled = !this.dirty || this.collisions.size > 0;
     if (this.collisions.size) {
@@ -1053,7 +1663,7 @@ class Editor {
       <div class="d-flex gap-2">
         <button type="button" class="btn btn-sm" id="room3d-rotate"><i class="mdi mdi-rotate-right"></i> ${t('Rotate')}</button>
         <button type="button" class="btn btn-sm btn-outline-danger" id="room3d-remove">
-          <i class="mdi mdi-close"></i> ${t('Remove')}</button>
+          <i class="mdi mdi-close"></i> ${t('Take off the plan')}</button>
       </div>`;
     infoEl.classList.remove('d-none');
     this.updatePanelValues();
@@ -1132,23 +1742,45 @@ class Editor {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cables: table of computed lengths under the view
+// Tables under the view: cables, trays, order list, racks not placed
 // ---------------------------------------------------------------------------------------------
 
-const CABLE_STATUS = {
-  no_device: t('An end is not on a device'),
-  outside: t('An end is outside this room'),
-  no_route: t('No tray joins the two racks'),
+// Singular or plural of a text with {n}, in the language of the page
+const PLURALS = new Intl.PluralRules(LANG);
+
+function tn(n, one, other, values = {}) {
+  return t(PLURALS.select(n) === 'one' ? one : other, { ...values, n: fmt(n) });
+}
+
+function switchTab(name) {
+  for (const button of document.querySelectorAll('[data-room3d-tab]')) {
+    const active = button.dataset.room3dTab === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  }
+  for (const pane of document.querySelectorAll('.room3d-tab')) pane.hidden = pane.id !== `room3d-tab-${name}`;
+}
+
+function scrollToTables() {
+  document.querySelector('.room3d-tables')?.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
+}
+
+function countBadge(el, n) {
+  el.textContent = n ? fmt(n) : '';
+  el.classList.toggle('d-none', !n);
+}
+
+// Sort keys of the columns of the cable table
+const CABLE_SORTS = {
+  state: (cable) => cableState(cable).rank,
+  label: (cable) => cable.id,
+  a: (cable) => (cable.a?.name || '').toLowerCase(),
+  b: (cable) => (cable.b?.name || '').toLowerCase(),
+  route: (cable) => cable.route_length ?? Infinity,
+  length: (cable) => cable.length ?? Infinity,
+  standard: (cable) => cable.standard ?? Infinity,
+  current: (cable) => cable.current ?? Infinity,
 };
-
-// Lengths in metres are compared to the tenth, the precision they are computed with
-function sameLength(a, b) {
-  return a !== null && a !== undefined && b !== null && b !== undefined && Math.abs(a - b) < 0.05;
-}
-
-function metres(value) {
-  return value === null || value === undefined ? '—' : `${Number(value).toFixed(value < 10 ? 1 : 0).replace(/\.0$/, '')} m`;
-}
 
 class CablePanel {
   constructor(viewer) {
@@ -1156,15 +1788,57 @@ class CablePanel {
     this.body = $('room3d-cables');
     this.status = $('room3d-cable-status');
     this.cables = [];
+    this.loaded = false;
     this.synced = new Set();   // cables whose length in NetBox is the computed one
     this.trays = [];
     this.order = [];
+    this.search = '';
+    this.show = 'all';         // all, problems or unsynced
+    this.sort = { key: null, dir: 1 };
+
     $('room3d-order-csv').addEventListener('click', () => this.exportOrder());
     $('room3d-lengths-fill')?.addEventListener('click', () => this.write('all', false));
     $('room3d-lengths-all')?.addEventListener('click', () => {
       if (window.confirm(t('Replace the length of every routed cable of this room by the computed one?'))) {
         this.write('all', true);
       }
+    });
+    $('room3d-cable-search').addEventListener('input', (event) => {
+      this.search = event.target.value.trim().toLowerCase();
+      this.render();
+    });
+    for (const input of document.querySelectorAll('input[name="room3d-cable-show"]')) {
+      input.addEventListener('change', () => { if (input.checked) this.setShow(input.value); });
+    }
+    for (const th of document.querySelectorAll('#room3d-tab-cables th[data-sort]')) {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        this.sort = { key, dir: this.sort.key === key ? -this.sort.dir : 1 };
+        this.render();
+      });
+    }
+    // The cable under the pointer in the table is shown in the view
+    this.body.addEventListener('mouseover', (event) => {
+      const row = event.target.closest('tr[data-cable]');
+      this.viewer.hoverCable(row ? Number(row.dataset.cable) : null);
+    });
+    this.body.addEventListener('mouseleave', () => this.viewer.hoverCable(null));
+    this.body.addEventListener('click', (event) => {
+      if (event.target.closest('a')) return;
+      const write = event.target.closest('[data-write]');
+      if (write) {
+        this.write([Number(write.dataset.write)], true);
+        return;
+      }
+      const row = event.target.closest('tr[data-cable]');
+      if (!row) return;
+      const id = Number(row.dataset.cable);
+      this.selectCable(this.viewer.selectedCable === id ? null : id);
+    });
+    $('room3d-trays').addEventListener('click', (event) => {
+      if (event.target.closest('a')) return;
+      const row = event.target.closest('tr[data-tray]');
+      if (row) selectItem('tray', Number(row.dataset.tray));
     });
   }
 
@@ -1206,6 +1880,7 @@ class CablePanel {
       : null;
     this.viewer.setCableFilter(this.filterIds(this.cables));
     this.render();
+    this.renderTrays();
   }
 
   matches(cable) {
@@ -1220,6 +1895,25 @@ class CablePanel {
     return this.filter ? new Set(cables.filter((cable) => this.matches(cable)).map((cable) => cable.id)) : null;
   }
 
+  showMatch(cable) {
+    if (this.show === 'all') return true;
+    return cableState(cable).key === (this.show === 'problems' ? 'problem' : 'unsynced');
+  }
+
+  searchMatch(cable) {
+    if (!this.search) return true;
+    const text = [cable.label, cable.type, cable.a?.name, cable.a?.rack, cable.b?.name, cable.b?.rack]
+      .filter(Boolean).join(' ').toLowerCase();
+    return this.search.split(/\s+/).every((word) => text.includes(word));
+  }
+
+  setShow(value) {
+    this.show = value;
+    const input = document.querySelector(`input[name="room3d-cable-show"][value="${value}"]`);
+    if (input) input.checked = true;
+    this.render();
+  }
+
   // `report` is what the server computed: {cables, trays, order}. `saved` is false for a preview.
   set(report, saved = true) {
     if (saved) {
@@ -1228,6 +1922,7 @@ class CablePanel {
         .map((cable) => cable.id));
     }
     this.preview_shown = !saved;
+    this.loaded = true;
     this.cables = report.cables;
     this.trays = report.trays;
     this.order = report.order;
@@ -1237,35 +1932,66 @@ class CablePanel {
     this.render();
     this.renderTrays();
     this.renderOrder();
+    app.overview?.render();
+    this.viewer.refreshDetails();
+  }
+
+  selectCable(id) {
+    this.viewer.selectCable(id);
+    this.render();
+  }
+
+  // From the side panel: the cable, selected, in view in the table
+  focusCable(id) {
+    switchTab('cables');
+    const cable = this.cables.find((item) => item.id === id);
+    if (cable && !(this.searchMatch(cable) && this.showMatch(cable))) {
+      this.search = '';
+      $('room3d-cable-search').value = '';
+      this.setShow('all');
+    }
+    this.selectCable(id);
+    this.body.querySelector(`tr[data-cable="${id}"]`)
+      ?.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'nearest' });
   }
 
   renderTrays() {
-    $('room3d-tray-count').textContent = this.trays.length;
+    $('room3d-tray-count').textContent = fmt(this.trays.length);
+    const selected = this.viewer.selectedKey?.kind === 'tray' ? this.viewer.selectedKey.id : null;
     $('room3d-trays').innerHTML = this.trays.map((tray) => {
       const share = Math.min(100, 100 * tray.fill / tray.max_fill);
       const colour = tray.over ? 'bg-danger' : tray.fill >= tray.max_fill * 0.75 ? 'bg-warning' : 'bg-success';
-      return `<tr><td><a href="${escapeHtml(tray.url)}">${escapeHtml(tray.name)}</a></td>`
+      return `<tr data-tray="${tray.id}" class="${tray.id === selected ? 'room3d-selected' : ''}">`
+        + `<td><a href="${escapeHtml(tray.url)}">${escapeHtml(tray.name)}</a></td>`
         + `<td>${escapeHtml(tray.category_label)}</td>`
-        + `<td class="text-end">${escapeHtml(tray.width)} × ${escapeHtml(tray.depth)} mm</td>`
-        + `<td class="text-end">${(tray.length / 1000).toFixed(2)} m</td>`
-        + `<td class="text-end">${escapeHtml(tray.cables)}</td>`
+        + `<td class="text-end">${fmt(tray.elevation)} mm</td>`
+        + `<td class="text-end">${fmt(tray.width)} × ${fmt(tray.depth)} mm</td>`
+        + `<td class="text-end">${fmtMm(tray.length)}</td>`
+        + `<td class="text-end">${fmt(tray.cables)}</td>`
         + `<td><div class="d-flex align-items-center gap-2">`
-        + `<div class="progress flex-fill" title="${escapeHtml(t('{n} % allowed', { n: tray.max_fill }))}">`
+        + `<div class="progress flex-fill" title="${escapeHtml(t('{n} % allowed', { n: fmt(tray.max_fill) }))}">`
         + `<div class="progress-bar ${colour}" style="width: ${share.toFixed(1)}%"></div></div>`
         + `<span class="${tray.over ? 'text-danger fw-bold' : ''}" style="min-width: 4em; text-align: right">`
-        + `${escapeHtml(tray.fill)} %</span></div></td></tr>`;
-    }).join('') || `<tr><td colspan="6" class="text-secondary">${t('No cable tray in this room yet.')}</td></tr>`;
+        + `${fmt(tray.fill, 1)} %</span></div></td></tr>`;
+    }).join('') || `<tr><td colspan="7" class="text-secondary">${t('No cable tray in this room yet.')}</td></tr>`;
     const over = this.trays.filter((tray) => tray.over).length;
-    $('room3d-tray-status').textContent = over ? t('{n} over the limit', { n: over }) : '';
-    $('room3d-tray-status').classList.toggle('text-danger', over > 0);
+    const status = $('room3d-tray-status');
+    status.textContent = over ? tn(over, '{n} tray over the limit', '{n} trays over the limit') : '';
+    status.classList.toggle('text-danger', over > 0);
   }
 
   renderOrder() {
+    const cables = this.order.reduce((sum, line) => sum + line.count, 0);
+    const total = this.order.reduce((sum, line) => sum + line.total, 0);
+    $('room3d-order-count').textContent = fmt(cables);
+    $('room3d-order-summary').textContent = cables
+      ? tn(cables, '{n} cable, {total} m in all', '{n} cables, {total} m in all', { total: fmt(total, 1) })
+      : '';
     $('room3d-order').innerHTML = this.order.map((line) => (
       `<tr><td>${line.type ? escapeHtml(line.type) : `<span class="text-secondary">${t('Unspecified')}</span>`}</td>`
-      + `<td class="text-end">${metres(line.length)}${line.custom ? ` <span class="text-warning" title="${t('Longer than every standard length')}">${t('custom')}</span>` : ''}</td>`
-      + `<td class="text-end">${escapeHtml(line.count)}</td>`
-      + `<td class="text-end">${escapeHtml(line.total)} m</td></tr>`
+      + `<td class="text-end">${metres(line.length)}${line.custom ? ` <span class="badge bg-warning-lt" title="${t('Longer than every standard length')}">${t('custom')}</span>` : ''}</td>`
+      + `<td class="text-end">${fmt(line.count)}</td>`
+      + `<td class="text-end">${metres(line.total)}</td></tr>`
     )).join('') || `<tr><td colspan="4" class="text-secondary">${t('Nothing to order.')}</td></tr>`;
     $('room3d-order-csv').disabled = !this.order.length;
   }
@@ -1286,17 +2012,35 @@ class CablePanel {
 
   render() {
     const canWrite = Boolean($('room3d-lengths-fill'));
-    const shown = this.cables.filter((cable) => this.matches(cable));
-    $('room3d-cable-count').textContent = this.filter ? `${shown.length} / ${this.cables.length}` : this.cables.length;
+    const inSelection = this.cables.filter((cable) => this.matches(cable));
+    countBadge($('room3d-problem-count'), inSelection.filter((cable) => cableState(cable).key === 'problem').length);
+    countBadge($('room3d-unsynced-count'), inSelection.filter((cable) => cableState(cable).key === 'unsynced').length);
+
+    const shown = inSelection.filter((cable) => this.showMatch(cable) && this.searchMatch(cable));
+    if (this.sort.key) {
+      const key = CABLE_SORTS[this.sort.key];
+      shown.sort((x, y) => {
+        const a = key(x), b = key(y);
+        return (a < b ? -1 : a > b ? 1 : 0) * this.sort.dir;
+      });
+    }
+    for (const th of document.querySelectorAll('#room3d-tab-cables th[data-sort]')) {
+      th.classList.toggle('sorted', th.dataset.sort === this.sort.key);
+      th.classList.toggle('desc', th.dataset.sort === this.sort.key && this.sort.dir < 0);
+    }
+    $('room3d-cable-count').textContent = shown.length === this.cables.length
+      ? fmt(this.cables.length) : `${fmt(shown.length)} / ${fmt(this.cables.length)}`;
+
     const what = { rack: t('from rack'), device: t('from device'), tray: t('through tray') };
     $('room3d-cable-filter').innerHTML = this.filter
-      ? `${what[this.filter.kind]} <strong>${escapeHtml(this.filter.name)}</strong>`
-        + ` · <a href="#" id="room3d-cable-filter-clear">${t('show all')}</a>`
+      ? `<span class="badge bg-primary-lt">${what[this.filter.kind]} <strong>${escapeHtml(this.filter.name)}</strong>`
+        + ` <a href="#" id="room3d-cable-filter-clear" class="ms-1" title="${t('show all')}"><i class="mdi mdi-close"></i></a></span>`
       : '';
     $('room3d-cable-filter-clear')?.addEventListener('click', (event) => {
       event.preventDefault();
       this.viewer.select(null);
     });
+
     const end = (side) => side
       ? `<a href="${escapeHtml(side.url)}">${escapeHtml(side.name)}</a>`
         + (side.rack ? ` <span class="text-secondary">(${escapeHtml(side.rack)})</span>` : '')
@@ -1304,48 +2048,35 @@ class CablePanel {
 
     this.body.innerHTML = shown.map((cable) => {
       const ok = cable.status === 'ok';
-      const current = cable.current === null
+      const state = cableState(cable);
+      const current = cable.current === null || cable.current === undefined
         ? '<span class="text-secondary">—</span>'
         : `<span class="${cable.short ? 'text-danger fw-bold' : ''}" title="${cable.short ? t('Shorter than the route') : ''}">`
           + `${metres(cable.current)}</span>`;
-      const action = ok && canWrite && cable.current !== cable.length
+      const action = ok && canWrite && !sameLength(cable.current, cable.length)
         ? `<button type="button" class="btn btn-sm btn-ghost-primary py-0" data-write="${cable.id}">${t('Apply')}</button>`
         : '';
       return `<tr data-cable="${cable.id}" class="${cable.id === this.viewer.selectedCable ? 'room3d-selected' : ''}">`
-        + `<td><a href="${escapeHtml(cable.url)}">${escapeHtml(cable.label)}</a>`
+        + `<td><i class="mdi ${state.icon} ${state.cls}" title="${escapeHtml(state.text)}"></i></td>`
+        + `<td class="text-nowrap"><a href="${escapeHtml(cable.url)}">${escapeHtml(cable.label)}</a>`
         + (cable.type ? ` <span class="text-secondary">${escapeHtml(cable.type)}</span>` : '')
         + (cable.category === 'power' ? ` <i class="mdi mdi-flash text-warning" title="${t('Power cable')}"></i>` : '') + '</td>'
         + `<td>${end(cable.a)}</td><td>${end(cable.b)}</td>`
         + (ok
-          ? `<td class="text-end">${(cable.route_length / 1000).toFixed(2)} m</td>`
-            + `<td class="text-end fw-bold ${cable.too_long ? 'text-danger' : ''}" title="${cable.too_long ? t('Over the {n} m this type allows', { n: cable.max_length }) : ''}">`
+          ? `<td class="text-end">${fmtMm(cable.route_length)}</td>`
+            + `<td class="text-end fw-bold ${cable.too_long ? 'text-danger' : ''}" title="${cable.too_long ? escapeHtml(state.text) : ''}">`
             + `${metres(cable.length)}${cable.too_long ? ' <i class="mdi mdi-alert"></i>' : ''}</td>`
             + `<td class="text-end">${metres(cable.standard)}</td>`
-          : `<td colspan="3" class="text-end text-warning">${escapeHtml(CABLE_STATUS[cable.status] || cable.status)}</td>`)
+          : `<td colspan="3" class="text-end ${cable.status === 'no_route' ? 'text-danger' : 'text-secondary'}">${escapeHtml(CABLE_STATUS[cable.status] || cable.status)}</td>`)
         + `<td class="text-end">${current}</td><td class="text-end">${action}</td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="text-secondary">${this.filter
-      ? t('No cable for this selection.') : t('No cable ends in the racks of this room.')}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="text-secondary">${
+      this.search || this.show !== 'all' ? t('No cable matches.')
+        : this.filter ? t('No cable for this selection.') : t('No cable ends in the racks of this room.')}</td></tr>`;
 
-    this.body.querySelectorAll('tr[data-cable]').forEach((rowEl) => {
-      rowEl.addEventListener('click', (event) => {
-        if (event.target.closest('a, button')) return;
-        const id = Number(rowEl.dataset.cable);
-        this.viewer.selectCable(this.viewer.selectedCable === id ? null : id);
-        this.render();
-      });
-    });
-    this.body.querySelectorAll('[data-write]').forEach((button) => {
-      button.addEventListener('click', () => this.write([Number(button.dataset.write)], true));
-    });
-
-    const routed = shown.filter((cable) => cable.status === 'ok');
+    const routed = inSelection.filter((cable) => cable.status === 'ok');
     const total = routed.reduce((sum, cable) => sum + cable.length, 0);
-    const short = routed.filter((cable) => cable.short).length;
-    const long = routed.filter((cable) => cable.too_long).length;
     this.status.textContent = routed.length
-      ? t('{n} routed, {total} m to order', { n: routed.length, total: total.toFixed(1) })
-        + (short ? `, ${t('{n} too short', { n: short })}` : '')
-        + (long ? `, ${t('{n} over the limit of their type', { n: long })}` : '')
+      ? tn(routed.length, '{n} cable routed, {total} m to order', '{n} cables routed, {total} m to order', { total: fmt(total, 1) })
       : '';
     if (this.preview_shown) this.status.textContent = `${t('Preview, not saved')} · ${this.status.textContent}`;
   }
@@ -1362,10 +2093,346 @@ class CablePanel {
       const body = await response.json();
       if (!response.ok) throw new Error((body.errors || []).map((e) => e.message).join(' · ') || response.status);
       this.set(body);
-      this.status.textContent = `${t('{n} lengths written', { n: body.written })} · ${this.status.textContent}`;
+      this.status.textContent = `${tn(body.written, '{n} length written', '{n} lengths written')} · ${this.status.textContent}`;
     } catch (error) {
       this.status.textContent = `${t('Failed')}: ${error.message}`;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Side panel, nothing selected: figures of the room, what needs attention, legend
+// ---------------------------------------------------------------------------------------------
+
+class Overview {
+  constructor(el) {
+    this.el = el;
+    el.addEventListener('click', (event) => {
+      const issue = event.target.closest('[data-issue]');
+      if (issue) this.open(issue.dataset.issue);
+    });
+  }
+
+  open(issue) {
+    const [what, value] = issue.split(':');
+    if (what === 'cables') {
+      switchTab('cables');
+      app.cables.setShow(value);
+      scrollToTables();
+    } else if (what === 'tab') {
+      switchTab(value);
+      scrollToTables();
+    } else {
+      selectItem(what, Number(value));
+    }
+  }
+
+  render() {
+    const viewer = app.viewer;
+    const data = viewer?.data;
+    if (!data) return;
+    const sum = (items, fn) => items.reduce((total, item) => total + fn(item), 0);
+    const racks = data.racks, unplaced = data.unplaced || [];
+    const totalU = sum(racks, (rack) => rack.u_height), usedU = sum(racks, (rack) => rack.used_u);
+    const occupancy = totalU ? Math.round(100 * usedU / totalU) : 0;
+    const panel = app.cables;
+    const loaded = Boolean(panel?.loaded);
+    const cables = panel?.cables || [];
+    const routed = cables.filter((cable) => cable.status === 'ok');
+    const trays = panel?.trays || [];
+    const fullest = trays.reduce((most, tray) => Math.max(most, tray.fill), 0);
+
+    const kpi = (icon, value, label, sub = '') => (
+      `<div class="room3d-kpi"><div class="room3d-kpi-icon"><i class="mdi ${icon}"></i></div><div>`
+      + `<div class="room3d-kpi-value">${value}</div>`
+      + `<div class="room3d-kpi-label">${escapeHtml(label)}${sub ? `<br>${escapeHtml(sub)}` : ''}</div></div></div>`
+    );
+    const kpis = [
+      kpi('mdi-server', fmt(racks.length), tn(racks.length, 'rack placed', 'racks placed'),
+          unplaced.length ? tn(unplaced.length, '{n} rack still to place', '{n} racks still to place') : ''),
+      kpi('mdi-gauge', `${fmt(occupancy)} %`, t('of the rack units used'), `${fmt(usedU)} / ${fmt(totalU)} U`),
+      kpi('mdi-chip', fmt(sum(racks, (rack) => rack.devices.length)), t('devices in the racks')),
+      kpi('mdi-cable-data', loaded ? `${fmt(routed.length)} / ${fmt(cables.length)}` : '…', t('cables routed')),
+      kpi('mdi-ruler', loaded ? `${fmt(sum(routed, (cable) => cable.length), 1)} m` : '…', t('of cable to order')),
+      kpi('mdi-tray', fmt((data.trays || []).length), tn((data.trays || []).length, 'tray', 'trays'),
+          loaded && trays.length ? t('fullest at {n} %', { n: fmt(fullest) }) : ''),
+    ];
+
+    this.el.innerHTML = `<h3 class="room3d-section-title">${escapeHtml(data.room.name)}</h3>`
+      + `<div class="room3d-kpis">${kpis.join('')}</div>`
+      + `<div class="room3d-subtitle">${t('Needs attention')}</div>${this.issues(loaded, cables, trays, racks, unplaced)}`
+      + `<div class="room3d-subtitle">${t('Legend')}</div>${this.legend()}`
+      + `<div class="text-secondary small mt-3"><i class="mdi mdi-gesture-tap"></i> `
+      + `${t('Click a rack, a device or a tray to see its details; double click to centre on it.')}</div>`;
+  }
+
+  issues(loaded, cables, trays, racks, unplaced) {
+    const issues = [];
+    if (loaded) {
+      const count = (fn) => cables.filter(fn).length;
+      const noRoute = count((cable) => cable.status === 'no_route');
+      const tooLong = count((cable) => cable.status === 'ok' && cable.too_long);
+      const short = count((cable) => cable.status === 'ok' && cable.short && !cable.too_long);
+      const unsynced = count((cable) => cableState(cable).key === 'unsynced');
+      const outside = count((cable) => cable.status === 'outside');
+      if (noRoute) {
+        issues.push(['danger', 'mdi-transit-connection-variant',
+                     tn(noRoute, '{n} cable has no route through the trays', '{n} cables have no route through the trays'),
+                     'cables:problems']);
+      }
+      if (tooLong) {
+        issues.push(['danger', 'mdi-alert',
+                     tn(tooLong, '{n} cable is longer than its type allows', '{n} cables are longer than their type allows'),
+                     'cables:problems']);
+      }
+      if (short) {
+        issues.push(['danger', 'mdi-alert',
+                     tn(short, '{n} cable is shorter in NetBox than its route', '{n} cables are shorter in NetBox than their route'),
+                     'cables:problems']);
+      }
+      for (const tray of trays.filter((item) => item.over)) {
+        issues.push(['danger', 'mdi-tray-full',
+                     t('Tray {name} is {fill} % full, over {max} %', { name: tray.name, fill: fmt(tray.fill, 1), max: fmt(tray.max_fill) }),
+                     `tray:${tray.id}`]);
+      }
+      if (unsynced) {
+        issues.push(['warning', 'mdi-sync',
+                     tn(unsynced, '{n} cable length to write in NetBox', '{n} cable lengths to write in NetBox'),
+                     'cables:unsynced']);
+      }
+      if (outside) {
+        issues.push(['info', 'mdi-door-open', tn(outside, '{n} cable leads out of this room', '{n} cables lead out of this room'), null]);
+      }
+    }
+    for (const rack of racks.filter((item) => item.utilization >= 90)) {
+      issues.push(['warning', 'mdi-server', t('Rack {name} is {n} % full', { name: rack.name, n: fmt(rack.utilization) }), `rack:${rack.id}`]);
+    }
+    if (unplaced.length) {
+      issues.push(['info', 'mdi-floor-plan',
+                   tn(unplaced.length, '{n} rack of the location is not placed', '{n} racks of the location are not placed'),
+                   'tab:unplaced']);
+    }
+    if (!issues.length) {
+      return `<div class="room3d-issue room3d-issue-ok"><i class="mdi mdi-check-circle-outline"></i>${t('Nothing to report.')}</div>`;
+    }
+    return `<div class="room3d-issues">${issues.map(([level, icon, text, action]) => (
+      action
+        ? `<button type="button" class="room3d-issue room3d-issue-${level}" data-issue="${escapeHtml(action)}"><i class="mdi ${icon}"></i><span class="flex-fill">${escapeHtml(text)}</span><i class="mdi mdi-chevron-right text-secondary"></i></button>`
+        : `<div class="room3d-issue room3d-issue-${level}"><i class="mdi ${icon}"></i><span>${escapeHtml(text)}</span></div>`
+    )).join('')}</div>`;
+  }
+
+  legend() {
+    const viewer = app.viewer;
+    const { colors, colourMode: mode, data } = viewer;
+    const item = (colour, label) => `<div>${swatch(colour)}${escapeHtml(label)}</div>`;
+    const line = (colour, label, height = 3) => (
+      `<div><span class="room3d-legend-line" style="background:${cssColour(colour)};height:${height}px"></span>${escapeHtml(label)}</div>`
+    );
+    const rows = [];
+    if (mode === 'role') {
+      const roles = new Map();
+      for (const rack of data.racks) {
+        for (const device of rack.devices) roles.set(device.role || t('No role'), device.color || cssColour(colors.device));
+      }
+      rows.push(`<div class="fw-medium">${t('Devices by role')}</div>`);
+      const sorted = [...roles].sort(([a], [b]) => a.localeCompare(b));
+      for (const [role, colour] of sorted.slice(0, 12)) rows.push(item(colour, role));
+      if (sorted.length > 12) rows.push(`<div class="text-secondary">${tn(sorted.length - 12, '{n} other', '{n} others')}</div>`);
+    } else if (mode === 'occupancy') {
+      rows.push(`<div class="fw-medium">${t('Racks by occupancy')}</div>`);
+      for (const [, colour, label] of OCCUPANCY_BANDS) rows.push(item(colour, label));
+    } else {
+      const statuses = new Map();
+      for (const rack of data.racks) {
+        statuses.set(rack.status_label, rack.status_color);
+        for (const device of rack.devices) statuses.set(device.status_label, device.status_color);
+      }
+      rows.push(`<div class="fw-medium">${t('Racks and devices by status')}</div>`);
+      for (const [label, colour] of [...statuses].filter(([label]) => label)) rows.push(item(namedColour(colour), label));
+    }
+    rows.push(`<div class="fw-medium mt-2">${t('Trays')}</div>`);
+    rows.push(item(colors.tray, t('Fill well under the limit')));
+    rows.push(item(colors.selected, t('Fill close to the limit')));
+    rows.push(item(colors.collision, t('Fill over the limit')));
+    rows.push(`<div class="fw-medium mt-2">${t('Cables')}</div>`);
+    rows.push(line(colors.cable, t('Route of a cable')));
+    rows.push(line(colors.cableSelected, t('Selected cable'), 5));
+    rows.push(line(colors.cable, t('Corner of a rack where its cables run'), 6));
+    rows.push(line(colors.front, t('Front of a rack'), 4));
+    return `<div class="room3d-legend">${rows.join('')}</div>`;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Measuring: two points on the floor, snapped to racks, tray points and walls
+// ---------------------------------------------------------------------------------------------
+
+const SNAP_DISTANCE = 120; // mm
+
+class MeasureTool {
+  constructor(viewer) {
+    this.viewer = viewer;
+    this.active = false;
+    this.points = [];
+    this.cursor = null;
+    this.group = null;
+    this.button = $('room3d-measure');
+    this.button.addEventListener('click', () => this.toggle());
+  }
+
+  toggle(on = !this.active) {
+    if (on && app.mode) return;
+    if (on === this.active) return;
+    this.active = on;
+    this.button.classList.toggle('active', on);
+    const viewer = this.viewer;
+    if (on) {
+      viewer.tool = this;
+      viewer.setHover(null);
+      statusEl.textContent = t('Click two points on the floor · Shift keeps the line straight · Esc stops');
+    } else {
+      if (viewer.tool === this) viewer.tool = null;
+      this.points = [];
+      this.cursor = null;
+      this.draw();
+      viewer.canvas.style.cursor = '';
+      describe(viewer.data);
+    }
+  }
+
+  escape() {
+    if (this.points.length) {
+      this.points = [];
+      this.cursor = null;
+      this.draw();
+    } else {
+      this.toggle(false);
+    }
+  }
+
+  // The viewer's tool interface: the camera still turns on a drag; a click places a point
+  down() { return false; }
+  move() {}
+  up() {}
+
+  hover(event) {
+    if (this.points.length < 2) {
+      this.cursor = this.snap(event);
+      this.draw();
+    }
+    return 'crosshair';
+  }
+
+  click(event) {
+    const point = this.snap(event);
+    if (!point) return;
+    if (this.points.length >= 2) this.points = [];
+    this.points.push(point);
+    this.cursor = null;
+    this.draw();
+  }
+
+  snap(event) {
+    const data = this.viewer.data;
+    const point = this.viewer.floorPoint(event);
+    if (!point) return null;
+    let [x, y] = point;
+    let best = null, nearest = SNAP_DISTANCE;
+    const consider = (px, py) => {
+      const distance = Math.hypot(px - x, py - y);
+      if (distance < nearest) { nearest = distance; best = [px, py]; }
+    };
+    for (const rack of data.racks) {
+      const [x0, y0, x1, y1] = footprint(rack);
+      for (const px of [x0, (x0 + x1) / 2, x1]) for (const py of [y0, (y0 + y1) / 2, y1]) consider(px, py);
+    }
+    for (const tray of data.trays || []) for (const [px, py] of tray.path) consider(px, py);
+    if (best) {
+      [x, y] = best;
+    } else {
+      const room = data.room;
+      x = Math.round(x / 10) * 10;
+      y = Math.round(y / 10) * 10;
+      if (Math.abs(x) < SNAP_DISTANCE) x = 0;
+      if (Math.abs(x - room.width) < SNAP_DISTANCE) x = room.width;
+      if (Math.abs(y) < SNAP_DISTANCE) y = 0;
+      if (Math.abs(y - room.depth) < SNAP_DISTANCE) y = room.depth;
+    }
+    const first = this.points.length === 1 ? this.points[0] : null;
+    if (first && event.shiftKey) {
+      if (Math.abs(x - first[0]) >= Math.abs(y - first[1])) y = first[1];
+      else x = first[0];
+    }
+    return [Math.round(x), Math.round(y)];
+  }
+
+  draw() {
+    const viewer = this.viewer;
+    if (this.group) viewer.detach(this.group);
+    viewer.labels.clear('measure');
+    this.group = null;
+    if (!this.active) return;
+    const colour = viewer.colors.measure;
+    const group = new THREE.Group();
+    const marks = this.cursor ? [...this.points, this.cursor] : this.points;
+    for (const [x, y] of marks) {
+      const dot = new THREE.Mesh(
+        new THREE.CircleGeometry(0.045, 20),
+        new THREE.MeshBasicMaterial({ color: colour, depthTest: false })
+      );
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.set(x * MM, 0.02, y * MM);
+      dot.renderOrder = 16;
+      group.add(dot);
+    }
+    if (marks.length >= 2) {
+      const [a, b] = marks;
+      group.add(makeDimension(a, b, colour, 0.02));
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      viewer.labels.add(
+        new THREE.Vector3((a[0] + b[0]) / 2 * MM, 0.02, (a[1] + b[1]) / 2 * MM),
+        `${fmtMm(Math.hypot(dx, dy))}<small>ΔX ${fmt(Math.abs(dx))} · ΔY ${fmt(Math.abs(dy))} mm</small>`,
+        { cls: 'room3d-label-measure', tag: 'measure', centred: true },
+      );
+    }
+    this.group = group;
+    viewer.attach(group);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Placing racks: free space from the selected rack to the walls and its neighbours
+// ---------------------------------------------------------------------------------------------
+
+class Guides {
+  constructor(viewer) {
+    this.viewer = viewer;
+    this.group = null;
+  }
+
+  show(rack) {
+    this.hide();
+    if (!rack) return;
+    const viewer = this.viewer;
+    const data = viewer.data;
+    const group = new THREE.Group();
+    const hidden = (data.hidden || []).map((item) => item.footprint);
+    for (const [a, b] of clearances(rack, data.racks, hidden, data.room)) {
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length < 1) continue;
+      group.add(makeDimension(a, b, viewer.colors.selected));
+      viewer.labels.add(new THREE.Vector3((a[0] + b[0]) / 2 * MM, 0.015, (a[1] + b[1]) / 2 * MM), fmtMm(length),
+                        { cls: 'room3d-label-dim', tag: 'guides', centred: true });
+    }
+    this.group = group;
+    viewer.attach(group);
+  }
+
+  hide() {
+    if (this.group) this.viewer.detach(this.group);
+    this.group = null;
+    this.viewer.labels.clear('guides');
   }
 }
 
@@ -1402,12 +2469,11 @@ class TrayTool {
   }
 
   start() {
+    if (this.active) return;
     this.active = true;
+    setMode('draw');
     this.points = [];
-    this.button.classList.add('d-none');
     this.tools.classList.replace('d-none', 'd-flex');
-    $('room3d-edit')?.classList.add('d-none');
-    $('room3d-trayedit')?.classList.add('d-none');
     $('room3d-help-text').textContent = t('Click to add a point · Alt for a free angle · Backspace removes the last · Enter finishes · Esc cancels');
     $('room3d-help').classList.remove('d-none');
     const viewer = this.viewer;
@@ -1426,12 +2492,10 @@ class TrayTool {
 
   stop() {
     this.active = false;
+    setMode(null);
     this.points = [];
     this.finishButton.disabled = true;
-    this.button.classList.remove('d-none');
     this.tools.classList.replace('d-flex', 'd-none');
-    $('room3d-edit')?.classList.remove('d-none');
-    $('room3d-trayedit')?.classList.remove('d-none');
     $('room3d-help').classList.add('d-none');
     infoEl.classList.add('d-none');
     this.viewer.onFloorMove = this.viewer.onFloorClick = null;
@@ -1557,18 +2621,15 @@ class TrayEditor {
   get changed() { return this.dirty.size > 0 || this.deleted.length > 0; }
 
   enter() {
+    if (this.active) return;
     this.active = true;
+    setMode('trays');
     this.history = [];
     this.dirty = new Set();
     this.deleted = [];
     this.selectedId = null;
     this.vertex = null;
-    this.button.classList.add('d-none');
     this.tools.classList.replace('d-none', 'd-flex');
-    $('room3d-edit')?.classList.add('d-none');
-    $('room3d-trayedit')?.classList.add('d-none');
-    $('room3d-draw')?.classList.add('d-none');
-    $('room3d-trayedit')?.classList.add('d-none');
     $('room3d-help-text').textContent = t('Click a tray · drag a point, or the tray itself · small points add a point · Del removes the selected point · Ctrl+Z undo');
     $('room3d-help').classList.remove('d-none');
     const viewer = this.viewer;
@@ -1585,15 +2646,11 @@ class TrayEditor {
 
   leave() {
     this.active = false;
+    setMode(null);
     clearTimeout(this.previewTimer);
     this.selectedId = null;
     this.vertex = null;
-    this.button.classList.remove('d-none');
     this.tools.classList.replace('d-flex', 'd-none');
-    $('room3d-edit')?.classList.remove('d-none');
-    $('room3d-trayedit')?.classList.remove('d-none');
-    $('room3d-draw')?.classList.remove('d-none');
-    $('room3d-trayedit')?.classList.remove('d-none');
     $('room3d-help').classList.add('d-none');
     infoEl.classList.add('d-none');
     const viewer = this.viewer;
@@ -2009,20 +3066,79 @@ class TrayEditor {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Page: modes, toolbar, side panel, keyboard
+// ---------------------------------------------------------------------------------------------
 
-// Status line and list of unplaced racks of the read-only view
+const MODES = {
+  layout: { button: 'room3d-edit', tools: 'room3d-edit-tools', label: t('Placing racks') },
+  trays: { button: 'room3d-trayedit', tools: 'room3d-trayedit-tools', label: t('Editing trays') },
+  draw: { button: 'room3d-draw', tools: 'room3d-draw-tools', label: t('Drawing a tray') },
+};
+
+// One mode at a time: viewing, or one of the editors. The editors call this when they start and stop.
+function setMode(mode) {
+  app.mode = mode;
+  $('room3d-card').dataset.mode = mode || 'view';
+  $('room3d-mode-view').classList.toggle('active', !mode);
+  for (const [name, { button, tools }] of Object.entries(MODES)) {
+    const buttonEl = $(button);
+    if (buttonEl) {
+      buttonEl.classList.toggle('active', mode === name);
+      buttonEl.disabled = Boolean(mode) && mode !== name;
+    }
+    const toolsEl = $(tools);
+    if (toolsEl) {
+      toolsEl.classList.toggle('d-none', mode !== name);
+      toolsEl.classList.toggle('d-flex', mode === name);
+    }
+  }
+  $('room3d-modebar').classList.toggle('d-none', !mode);
+  $('room3d-mode-label').textContent = mode ? MODES[mode].label : '';
+  if (mode) app.measure?.toggle(false);
+  $('room3d-measure').disabled = Boolean(mode);
+  applySide();
+  if (app.viewer?.data) toggleEmpty(app.viewer.data);
+}
+
+// Leave the current mode as its Cancel button would
+function leaveMode() {
+  if (app.mode === 'layout') app.editor.cancel();
+  else if (app.mode === 'trays') app.trayEditor.cancel();
+  else if (app.mode === 'draw') app.trayTool.stop();
+}
+
+// The side panel can be hidden, except in a mode, whose tools live there
+function applySide() {
+  const shown = prefs.side || Boolean(app.mode);
+  $('room3d-wrap').classList.toggle('room3d-side-hidden', !shown);
+  $('room3d-side-toggle').classList.toggle('active', prefs.side);
+}
+
+function toggleEmpty(data) {
+  $('room3d-empty').classList.toggle('d-none', data.racks.length > 0 || app.mode === 'layout');
+}
+
+// Status line, the summary of the room, and the racks not placed yet
 function describe(data) {
   const devices = data.racks.reduce((sum, rack) => sum + rack.devices.length, 0);
+  const room = data.room;
   statusEl.classList.remove('text-danger');
-  statusEl.classList.add('text-secondary');
-  statusEl.textContent =
-    `${(data.room.width / 1000).toFixed(2)} × ${(data.room.depth / 1000).toFixed(2)} × `
-    + `${(data.room.height / 1000).toFixed(2)} m — ${t('{racks} racks, {devices} devices', { racks: data.racks.length, devices })}`;
+  statusEl.textContent = `${fmt(room.width / 1000, 2)} × ${fmt(room.depth / 1000, 2)} × ${fmt(room.height / 1000, 2)} m · `
+    + `${tn(data.racks.length, '{n} rack', '{n} racks')} · ${tn(devices, '{n} device', '{n} devices')}`;
 
-  $('room3d-unplaced').innerHTML = data.unplaced
-    .map((rack) => `<a class="badge text-bg-secondary me-1 mb-1" href="${escapeHtml(rack.url)}">${escapeHtml(rack.name)}</a>`)
-    .join('');
-  $('room3d-unplaced-row').hidden = !data.unplaced.length;
+  const unplaced = data.unplaced || [];
+  $('room3d-unplaced-count').textContent = fmt(unplaced.length);
+  const canPlace = Boolean($('room3d-edit'));
+  $('room3d-unplaced').innerHTML = unplaced.map((rack) => (
+    `<tr><td><a href="${escapeHtml(rack.url)}">${escapeHtml(rack.name)}</a></td>`
+    + `<td class="text-end">${fmt(rack.width)} × ${fmt(rack.depth)} mm</td>`
+    + `<td class="text-end">${fmt(rack.u_height)}U</td>`
+    + `<td class="text-end">${fmt(rack.devices.length)}</td>`
+    + `<td class="text-end">${canPlace ? `<button type="button" class="btn btn-sm btn-ghost-primary py-0" data-place="${rack.id}"><i class="mdi mdi-cursor-move"></i> ${t('Place')}</button>` : ''}</td></tr>`
+  )).join('') || `<tr><td colspan="5" class="text-secondary">${t('Every rack of the location is placed.')}</td></tr>`;
+
+  toggleEmpty(data);
+  app.overview?.render();
 }
 
 async function fetchScene() {
@@ -2034,64 +3150,172 @@ async function fetchScene() {
   return response.json();
 }
 
-async function main() {
-  const viewer = new Viewer(host);
-  window.room3dViewer = viewer;
+function setUpToolbar(viewer) {
+  const colour = $('room3d-colour');
+  colour.value = viewer.colourMode;
+  colour.addEventListener('change', () => {
+    viewer.setColourMode(colour.value);
+    app.overview?.render();
+  });
 
   document.querySelectorAll('[data-room3d-view]').forEach((button) => {
     button.addEventListener('click', () => viewer.setView(button.dataset.room3dView));
   });
-  document.querySelectorAll('[data-room3d-toggle]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const key = button.dataset.room3dToggle;
-      viewer.show[key] = !viewer.show[key];
-      button.classList.toggle('active', viewer.show[key]);
+  $('room3d-focus').addEventListener('click', () => viewer.focusSelection());
+
+  // Layers menu
+  const layersButton = $('room3d-layers-button');
+  const layers = $('room3d-layers');
+  const closeLayers = () => {
+    layers.hidden = true;
+    layersButton.setAttribute('aria-expanded', 'false');
+  };
+  layersButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    layers.hidden = !layers.hidden;
+    layersButton.setAttribute('aria-expanded', String(!layers.hidden));
+  });
+  document.addEventListener('click', (event) => {
+    if (!layers.hidden && !layers.contains(event.target)) closeLayers();
+  });
+  for (const input of document.querySelectorAll('[data-room3d-toggle]')) {
+    input.addEventListener('change', () => {
+      viewer.show[input.dataset.room3dToggle] = input.checked;
       viewer.applyToggles();
     });
+  }
+
+  $('room3d-mode-view').addEventListener('click', () => leaveMode());
+
+  $('room3d-side-toggle').addEventListener('click', () => {
+    prefs.side = !prefs.side;
+    savePrefs();
+    applySide();
   });
+  applySide();
+
+  const card = $('room3d-card');
+  $('room3d-fullscreen').addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else card.requestFullscreen?.();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const icon = $('room3d-fullscreen').querySelector('i');
+    icon.classList.toggle('mdi-fullscreen', !document.fullscreenElement);
+    icon.classList.toggle('mdi-fullscreen-exit', Boolean(document.fullscreenElement));
+  });
+
+  const shortcuts = $('room3d-shortcuts');
+  $('room3d-shortcuts-button').addEventListener('click', () => shortcuts.classList.toggle('d-none'));
+  $('room3d-shortcuts-close').addEventListener('click', () => shortcuts.classList.add('d-none'));
+
+  document.querySelectorAll('[data-room3d-tab]').forEach((button) => {
+    button.addEventListener('click', () => switchTab(button.dataset.room3dTab));
+  });
+
+  // Racks not placed: place one from the table
+  $('room3d-unplaced').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-place]');
+    if (!button || !app.editor) return;
+    if (app.mode && app.mode !== 'layout') return;
+    if (!app.editor.active) app.editor.enter();
+    const rack = viewer.data.unplaced.find((item) => item.id === Number(button.dataset.place));
+    if (rack) app.editor.place(rack);
+    card.scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'nearest' });
+  });
+  $('room3d-empty-start')?.addEventListener('click', () => app.editor?.enter());
+
+  // Keyboard: camera, layers, measuring. The editors handle their own keys.
+  const LAYER_KEYS = { l: 'labels', w: 'walls', t: 'trays', c: 'cables' };
+  document.addEventListener('keydown', (event) => {
+    if (event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '?') {
+      shortcuts.classList.toggle('d-none');
+      return;
+    }
+    if (event.key === 'Escape') {
+      if (!shortcuts.classList.contains('d-none')) shortcuts.classList.add('d-none');
+      else if (!layers.hidden) closeLayers();
+      else if (app.measure?.active) app.measure.escape();
+      else if (!app.mode) viewer.select(null);
+      return;
+    }
+    const key = event.key.toLowerCase();
+    const views = { 1: 'iso', 2: 'top', 3: 'front' };
+    if (views[key]) {
+      viewer.setView(views[key]);
+    } else if (key === 'f') {
+      viewer.focusSelection();
+    } else if (key === 'm') {
+      if (!app.mode) app.measure.toggle();
+    } else if (LAYER_KEYS[key]) {
+      const layer = LAYER_KEYS[key];
+      // Trays stay visible while they are edited
+      if (layer === 'trays' && app.mode === 'trays') return;
+      viewer.show[layer] = !viewer.show[layer];
+      viewer.applyToggles();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+}
+
+async function main() {
+  const viewer = new Viewer(host);
+  app.viewer = viewer;
+  window.room3dViewer = viewer;
+  setUpToolbar(viewer);
 
   const data = await fetchScene();
   viewer.build(data);
-  describe(data);
+  $('room3d-loading').classList.add('d-none');
 
+  app.overview = new Overview($('room3d-overview'));
   const cablePanel = new CablePanel(viewer);
-  viewer.onSelect = (userData) => cablePanel.setFilter(userData);
+  app.cables = cablePanel;
   window.room3dCables = cablePanel;
+  viewer.onSelect = (userData) => cablePanel.setFilter(userData);
+  describe(data);
   const loadCables = (follow = false) => cablePanel.load({ follow }).catch((error) => {
     cablePanel.status.textContent = `${t('Cables')}: ${error.message}`;
   });
   loadCables();
 
-  let editor = null;
+  app.measure = new MeasureTool(viewer);
+  app.guides = new Guides(viewer);
+
   if ($('room3d-edit')) {
-    editor = new Editor(viewer, fetchScene);
-    editor.onSaved = () => loadCables(true);
-    window.room3dEditor = editor;
+    app.editor = new Editor(viewer, fetchScene);
+    app.editor.onSaved = () => loadCables(true);
+    window.room3dEditor = app.editor;
   }
-  let trayEditor = null;
   if ($('room3d-trayedit')) {
-    trayEditor = new TrayEditor(viewer, fetchScene, loadCables);
-    trayEditor.onPreview = (trays) => cablePanel.preview(trays);
-    trayEditor.showPreview = (report) => cablePanel.set(report, false);
-    window.room3dTrayEditor = trayEditor;
+    app.trayEditor = new TrayEditor(viewer, fetchScene, loadCables);
+    app.trayEditor.onPreview = (trays) => cablePanel.preview(trays);
+    app.trayEditor.showPreview = (report) => cablePanel.set(report, false);
+    window.room3dTrayEditor = app.trayEditor;
   }
   if ($('room3d-draw')) {
-    window.room3dTrayTool = new TrayTool(viewer, async () => {
+    app.trayTool = new TrayTool(viewer, async () => {
       const scene = await fetchScene();
       viewer.build(scene, false);
       describe(scene);
       await loadCables(true);
     });
+    window.room3dTrayTool = app.trayTool;
   }
   $('room3d-info-close').addEventListener('click', () => {
-    if (editor && editor.active) editor.select(null);
-    else if (trayEditor && trayEditor.active) trayEditor.click();
+    if (app.editor?.active) app.editor.select(null);
+    else if (app.trayEditor?.active) app.trayEditor.click();
     else viewer.select(null);
   });
 }
 
 main().catch((error) => {
+  $('room3d-loading')?.classList.add('d-none');
   statusEl.textContent = `${t('Error')}: ${error.message}`;
-  statusEl.classList.replace('text-secondary', 'text-danger');
+  statusEl.classList.add('text-danger');
   console.error(error);
 });

@@ -41,8 +41,14 @@ for (const file of walk(packageDir)) {
   } else if (file.endsWith('.html')) {
     for (const match of source.matchAll(/\{%\s*trans\s+(['"])((?:\\.|(?!\1)[^\\])*)\1\s*%\}/g)) add(unescape(match[2]), file);
   } else if (file.endsWith('.js')) {
-    for (const match of source.matchAll(/(?<![\w.$])t\(\s*'((?:\\.|[^'\\])*)'/g)) {
-      const text = unescape(match[1]);
+    const texts = [];
+    for (const match of source.matchAll(/(?<![\w.$])t\(\s*'((?:\\.|[^'\\])*)'/g)) texts.push(match[1]);
+    // Plurals: tn(n, 'singular', 'plural', ...)
+    for (const match of source.matchAll(/(?<![\w.$])tn\(\s*[^,]+?,\s*'((?:\\.|[^'\\])*)'\s*,\s*'((?:\\.|[^'\\])*)'/g)) {
+      texts.push(match[1], match[2]);
+    }
+    for (const raw of texts) {
+      const text = unescape(raw);
       add(text, file);
       if (!scriptTexts.includes(text)) scriptTexts.push(text);
     }

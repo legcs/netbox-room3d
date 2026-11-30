@@ -12,234 +12,372 @@
       }
     }
   </script>
-  <style>
-    .room3d-wrap { position: relative; height: calc(100vh - 340px); min-height: 480px; }
-    .room3d-canvas { position: absolute; inset: 0; border-radius: var(--tblr-border-radius); overflow: hidden; }
-    .room3d-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-    .room3d-toolbar { display: flex; flex-wrap: wrap;
-                      gap: .5rem; z-index: 2; align-items: center; }
-    .room3d-toolbar .form-select { width: auto; }
-    .room3d-info { position: absolute; top: .75rem; right: .75rem; width: 280px; max-height: calc(100% - 1.5rem);
-                   overflow: auto; z-index: 2; }
-    .room3d-pool { position: absolute; top: .75rem; left: .75rem; width: 190px; max-height: calc(100% - 3.5rem);
-                   overflow: auto; z-index: 2; }
-    .room3d-pool .list-group-item { cursor: pointer; padding: .35rem .75rem; }
-    .room3d-tip { position: absolute; pointer-events: none; z-index: 3; padding: .2rem .5rem; font-size: .8rem;
-                  border-radius: 4px; background: rgba(20, 24, 31, .9); color: #fff; white-space: nowrap; display: none; }
-    .room3d-status { position: absolute; left: .75rem; bottom: .75rem; z-index: 2; font-size: .8rem; }
-    #room3d-cables tr { cursor: pointer; }
-    #room3d-cables tr.room3d-selected > td { background: rgba(var(--tblr-primary-rgb), .15); }
-    .room3d-help { position: absolute; right: .75rem; bottom: .75rem; z-index: 2; font-size: .75rem; }
-  </style>
+  <link rel="stylesheet" href="{% static 'netbox_room3d/room3d.css' %}?v={{ static_version }}">
 {% endblock head %}
 
 {% block content %}
-  <div class="row">
-    <div class="col col-12">
-      <div class="card">
-        <div class="card-header room3d-toolbar">
-          <div class="btn-group">
-            <button type="button" class="btn btn-sm" data-room3d-view="iso">{% trans "Perspective" %}</button>
-            <button type="button" class="btn btn-sm" data-room3d-view="top">{% trans "Top" %}</button>
-            <button type="button" class="btn btn-sm" data-room3d-view="front">{% trans "Front" %}</button>
-          </div>
-          <div class="btn-group">
-            <button type="button" class="btn btn-sm active" data-room3d-toggle="labels">{% trans "Labels" %}</button>
-            <button type="button" class="btn btn-sm active" data-room3d-toggle="walls">{% trans "Walls" %}</button>
-            <button type="button" class="btn btn-sm active" data-room3d-toggle="trays">{% trans "Trays" %}</button>
-            <button type="button" class="btn btn-sm active" data-room3d-toggle="cables">{% trans "Cables" %}</button>
-          </div>
-          {% if can_add_tray %}
-            <button type="button" class="btn btn-sm btn-primary" id="room3d-draw">
-              <i class="mdi mdi-vector-polyline"></i> {% trans "Draw a tray" %}
-            </button>
-            <div class="d-none align-items-center gap-2" id="room3d-draw-tools">
-              <span class="text-secondary small">{% trans "Click the points of the tray" %}</span>
-              <button type="button" class="btn btn-sm btn-success" id="room3d-draw-finish" disabled>
-                {% trans "Finish" %}
-              </button>
-              <button type="button" class="btn btn-sm btn-outline-danger" id="room3d-draw-cancel">
-                {% trans "Cancel" %}
-              </button>
-            </div>
-          {% endif %}
-          {% if can_change_tray %}
-            <button type="button" class="btn btn-sm btn-primary" id="room3d-trayedit">
-              <i class="mdi mdi-vector-polyline-edit"></i> {% trans "Edit trays" %}
-            </button>
-            <div class="d-none align-items-center gap-2" id="room3d-trayedit-tools">
-              <button type="button" class="btn btn-sm" id="room3d-trayedit-undo" disabled>
-                <i class="mdi mdi-undo"></i> {% trans "Undo" %}
-              </button>
-              <button type="button" class="btn btn-sm btn-success" id="room3d-trayedit-save" disabled>
-                <i class="mdi mdi-content-save"></i> {% trans "Save" %}
-              </button>
-              <button type="button" class="btn btn-sm btn-outline-danger" id="room3d-trayedit-cancel">
-                {% trans "Cancel" %}
-              </button>
-            </div>
-          {% endif %}
-          {% if can_edit_layout %}
-            <button type="button" class="btn btn-sm btn-primary" id="room3d-edit">
-              <i class="mdi mdi-cursor-move"></i> {% trans "Edit layout" %}
-            </button>
-            <div class="d-none align-items-center gap-2" id="room3d-edit-tools">
-              <select class="form-select form-select-sm" id="room3d-snap" title="{% trans "Snap" %}">
-                <option value="tile">{% trans "Snap: tile" %}</option>
-                <option value="100">{% trans "Snap: 100 mm" %}</option>
-                <option value="50">{% trans "Snap: 50 mm" %}</option>
-                <option value="10">{% trans "Snap: 10 mm" %}</option>
-                <option value="0">{% trans "Snap: off" %}</option>
-              </select>
-              <button type="button" class="btn btn-sm" id="room3d-undo" disabled>
-                <i class="mdi mdi-undo"></i> {% trans "Undo" %}
-              </button>
-              <button type="button" class="btn btn-sm btn-success" id="room3d-save" disabled>
-                <i class="mdi mdi-content-save"></i> {% trans "Save" %}
-              </button>
-              <button type="button" class="btn btn-sm btn-outline-danger" id="room3d-cancel">
-                {% trans "Cancel" %}
-              </button>
-            </div>
-          {% endif %}
-        </div>
-        <div class="room3d-wrap">
-          <div
-            id="room3d"
-            class="room3d-canvas"
-            data-scene-url="{% url 'plugins-api:netbox_room3d-api:room-scene' pk=object.pk %}"
-            data-layout-url="{% url 'plugins:netbox_room3d:room_layout' pk=object.pk %}"
-            data-csrf-token="{{ csrf_token }}"
-            data-cables-url="{% url 'plugins-api:netbox_room3d-api:room-cables' pk=object.pk %}"
-            data-lengths-url="{% url 'plugins:netbox_room3d:room_cable_lengths' pk=object.pk %}"
-            data-preview-url="{% url 'plugins:netbox_room3d:room_cable_preview' pk=object.pk %}"
-            data-trays-url="{% url 'plugins-api:netbox_room3d-api:cabletray-list' %}"
-            data-room-id="{{ object.pk }}"
-          ></div>
+  <div class="card room3d-card" id="room3d-card" data-mode="view">
 
+    {# Toolbar: modes on the left, view settings in the middle, page tools on the right #}
+    <div class="card-header room3d-toolbar">
+      <div class="btn-group room3d-modes" role="group" aria-label="{% trans "Mode" %}">
+        <button type="button" class="btn btn-sm active" id="room3d-mode-view" title="{% trans "Look around the room (Esc)" %}">
+          <i class="mdi mdi-eye-outline"></i><span>{% trans "Viewing" %}</span>
+        </button>
+        {% if can_edit_layout %}
+          <button type="button" class="btn btn-sm" id="room3d-edit" title="{% trans "Place and move the racks" %}">
+            <i class="mdi mdi-cursor-move"></i><span>{% trans "Edit layout" %}</span>
+          </button>
+        {% endif %}
+        {% if can_change_tray %}
+          <button type="button" class="btn btn-sm" id="room3d-trayedit" title="{% trans "Move the points of the trays, change their properties" %}">
+            <i class="mdi mdi-vector-polyline-edit"></i><span>{% trans "Edit trays" %}</span>
+          </button>
+        {% endif %}
+        {% if can_add_tray %}
+          <button type="button" class="btn btn-sm" id="room3d-draw" title="{% trans "Draw a new tray on the floor plan" %}">
+            <i class="mdi mdi-vector-polyline-plus"></i><span>{% trans "Draw a tray" %}</span>
+          </button>
+        {% endif %}
+      </div>
 
-          <div id="room3d-pool" class="card room3d-pool d-none">
-            <div class="card-header py-2"><h3 class="card-title">{% trans "Racks to place" %}</h3></div>
-            <div class="list-group list-group-flush" id="room3d-pool-list"></div>
-          </div>
+      <div class="btn-group" role="group" aria-label="{% trans "Camera" %}">
+        <button type="button" class="btn btn-sm" data-room3d-view="iso" title="{% trans "Perspective" %} (1)">
+          <i class="mdi mdi-cube-outline"></i>
+        </button>
+        <button type="button" class="btn btn-sm" data-room3d-view="top" title="{% trans "Top view" %} (2)">
+          <i class="mdi mdi-floor-plan"></i>
+        </button>
+        <button type="button" class="btn btn-sm" data-room3d-view="front" title="{% trans "Front view" %} (3)">
+          <i class="mdi mdi-server"></i>
+        </button>
+        <button type="button" class="btn btn-sm" id="room3d-focus" title="{% trans "Centre on the selection" %} (F)">
+          <i class="mdi mdi-crosshairs-gps"></i>
+        </button>
+      </div>
 
-          <div id="room3d-info" class="card room3d-info d-none">
-            <div class="card-header py-2">
-              <h3 class="card-title" id="room3d-info-title"></h3>
-              <div class="card-actions">
-                <button type="button" class="btn-close" id="room3d-info-close" aria-label="{% trans "Close" %}"></button>
-              </div>
-            </div>
-            <div class="card-body py-2" id="room3d-info-body"></div>
-          </div>
-
-          <div id="room3d-tip" class="room3d-tip"></div>
-          <div id="room3d-status" class="room3d-status text-secondary">{% trans "Loading…" %}</div>
-          <div id="room3d-help" class="room3d-help text-secondary d-none">
-            <span id="room3d-help-text"></span>
-          </div>
+      <div class="room3d-menu">
+        <button type="button" class="btn btn-sm" id="room3d-layers-button" aria-haspopup="true" aria-expanded="false">
+          <i class="mdi mdi-layers-outline"></i><span>{% trans "Layers" %}</span><i class="mdi mdi-chevron-down ms-1"></i>
+        </button>
+        <div class="room3d-menu-panel" id="room3d-layers" hidden>
+          <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-room3d-toggle="labels">
+            <span class="form-check-label">{% trans "Labels" %} <kbd>L</kbd></span></label>
+          <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-room3d-toggle="walls">
+            <span class="form-check-label">{% trans "Walls" %} <kbd>W</kbd></span></label>
+          <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-room3d-toggle="trays">
+            <span class="form-check-label">{% trans "Trays" %} <kbd>T</kbd></span></label>
+          <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-room3d-toggle="cables">
+            <span class="form-check-label">{% trans "Cables" %} <kbd>C</kbd></span></label>
         </div>
       </div>
-    </div>
-  </div>
 
-  <div class="row">
-    <div class="col col-12">
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">{% trans "Cables" %} <span class="badge text-bg-secondary" id="room3d-cable-count">0</span>
-            <span class="ms-2 fw-normal small" id="room3d-cable-filter"></span></h2>
-          <div class="card-actions d-flex gap-2">
-            <span class="text-secondary small align-self-center" id="room3d-cable-status"></span>
-            {% if can_change_cable %}
-              <button type="button" class="btn btn-sm btn-primary" id="room3d-lengths-fill">
-                <i class="mdi mdi-ruler"></i> {% trans "Fill in missing lengths" %}
-              </button>
-              <button type="button" class="btn btn-sm btn-outline-warning" id="room3d-lengths-all">
-                {% trans "Overwrite all lengths" %}
+      <select class="form-select form-select-sm room3d-colour" id="room3d-colour" title="{% trans "Colour by" %}">
+        <option value="role">{% trans "Colour: role" %}</option>
+        <option value="occupancy">{% trans "Colour: occupancy" %}</option>
+        <option value="status">{% trans "Colour: status" %}</option>
+      </select>
+
+      <button type="button" class="btn btn-sm" id="room3d-measure" title="{% trans "Measure a distance" %} (M)">
+        <i class="mdi mdi-ruler"></i><span>{% trans "Measure" %}</span>
+      </button>
+
+      <div class="ms-auto d-flex gap-1">
+        <button type="button" class="btn btn-sm btn-icon" id="room3d-shortcuts-button" title="{% trans "Keyboard shortcuts" %} (?)">
+          <i class="mdi mdi-keyboard-outline"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-icon" id="room3d-side-toggle" title="{% trans "Show or hide the side panel" %}">
+          <i class="mdi mdi-dock-right"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-icon" id="room3d-fullscreen" title="{% trans "Full screen" %}">
+          <i class="mdi mdi-fullscreen"></i>
+        </button>
+      </div>
+    </div>
+
+    {# Second bar, shown while a mode is active: what the mode is, how to use it, and its tools #}
+    <div class="room3d-modebar d-none" id="room3d-modebar">
+      <span class="badge room3d-mode-badge" id="room3d-mode-label"></span>
+      <span id="room3d-help" class="text-secondary small"><span id="room3d-help-text"></span></span>
+      <div class="ms-auto d-flex align-items-center gap-2">
+        {% if can_add_tray %}
+          <div class="d-none align-items-center gap-2" id="room3d-draw-tools">
+            <button type="button" class="btn btn-sm btn-success" id="room3d-draw-finish" disabled>
+              <i class="mdi mdi-check"></i> {% trans "Finish" %}
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="room3d-draw-cancel">
+              {% trans "Cancel" %}
+            </button>
+          </div>
+        {% endif %}
+        {% if can_change_tray %}
+          <div class="d-none align-items-center gap-2" id="room3d-trayedit-tools">
+            <button type="button" class="btn btn-sm" id="room3d-trayedit-undo" disabled>
+              <i class="mdi mdi-undo"></i> {% trans "Undo" %}
+            </button>
+            <button type="button" class="btn btn-sm btn-success" id="room3d-trayedit-save" disabled>
+              <i class="mdi mdi-content-save"></i> {% trans "Save" %}
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="room3d-trayedit-cancel">
+              {% trans "Cancel" %}
+            </button>
+          </div>
+        {% endif %}
+        {% if can_edit_layout %}
+          <div class="d-none align-items-center gap-2" id="room3d-edit-tools">
+            <select class="form-select form-select-sm" id="room3d-snap" title="{% trans "Snap" %}">
+              <option value="tile">{% trans "Snap: tile" %}</option>
+              <option value="100">{% trans "Snap: 100 mm" %}</option>
+              <option value="50">{% trans "Snap: 50 mm" %}</option>
+              <option value="10">{% trans "Snap: 10 mm" %}</option>
+              <option value="0">{% trans "Snap: off" %}</option>
+            </select>
+            <button type="button" class="btn btn-sm" id="room3d-undo" disabled>
+              <i class="mdi mdi-undo"></i> {% trans "Undo" %}
+            </button>
+            <button type="button" class="btn btn-sm btn-success" id="room3d-save" disabled>
+              <i class="mdi mdi-content-save"></i> {% trans "Save" %}
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="room3d-cancel">
+              {% trans "Cancel" %}
+            </button>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="room3d-wrap" id="room3d-wrap">
+      <div class="room3d-stage">
+        <div
+          id="room3d"
+          class="room3d-canvas"
+          data-scene-url="{% url 'plugins-api:netbox_room3d-api:room-scene' pk=object.pk %}"
+          data-layout-url="{% url 'plugins:netbox_room3d:room_layout' pk=object.pk %}"
+          data-csrf-token="{{ csrf_token }}"
+          data-cables-url="{% url 'plugins-api:netbox_room3d-api:room-cables' pk=object.pk %}"
+          data-lengths-url="{% url 'plugins:netbox_room3d:room_cable_lengths' pk=object.pk %}"
+          data-preview-url="{% url 'plugins:netbox_room3d:room_cable_preview' pk=object.pk %}"
+          data-trays-url="{% url 'plugins-api:netbox_room3d-api:cabletray-list' %}"
+          data-room-id="{{ object.pk }}"
+          data-lang="{{ request.LANGUAGE_CODE }}"
+        ></div>
+        <div class="room3d-labels" id="room3d-labels"></div>
+        <div id="room3d-tip" class="room3d-tip"></div>
+
+        <div class="room3d-overlay" id="room3d-loading">
+          <div class="spinner-border text-secondary" role="status"></div>
+        </div>
+
+        <div class="room3d-overlay d-none" id="room3d-empty">
+          <div class="room3d-empty-box">
+            <i class="mdi mdi-floor-plan"></i>
+            <div class="fw-bold">{% trans "No rack is placed in this room yet" %}</div>
+            <div class="text-secondary small">{% trans "Place the racks of the location on the floor plan to see them here." %}</div>
+            {% if can_edit_layout %}
+              <button type="button" class="btn btn-primary btn-sm mt-2" id="room3d-empty-start">
+                <i class="mdi mdi-cursor-move"></i> {% trans "Edit layout" %}
               </button>
             {% endif %}
           </div>
         </div>
-        <div class="table-responsive">
-          <table class="table table-hover table-sm mb-0">
-            <thead>
-              <tr>
-                <th>{% trans "Cable" %}</th>
-                <th>{% trans "Side A" %}</th>
-                <th>{% trans "Side B" %}</th>
-                <th class="text-end">{% trans "Route" %}</th>
-                <th class="text-end">{% trans "To order" %}</th>
-                <th class="text-end">{% trans "Standard length" %}</th>
-                <th class="text-end">{% trans "In NetBox" %}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="room3d-cables"></tbody>
-          </table>
+
+        <div class="card room3d-shortcuts d-none" id="room3d-shortcuts" role="dialog" aria-label="{% trans "Keyboard shortcuts" %}">
+          <div class="card-header py-2">
+            <h3 class="card-title">{% trans "Keyboard shortcuts" %}</h3>
+            <div class="card-actions">
+              <button type="button" class="btn-close" id="room3d-shortcuts-close" aria-label="{% trans "Close" %}"></button>
+            </div>
+          </div>
+          <div class="card-body py-2">
+            <div class="room3d-keys">
+              <h4>{% trans "Camera" %}</h4>
+              <div><span>{% trans "Rotate" %}</span><span>{% trans "left drag" %}</span></div>
+              <div><span>{% trans "Pan" %}</span><span>{% trans "right drag" %}</span></div>
+              <div><span>{% trans "Zoom" %}</span><span>{% trans "wheel" %}</span></div>
+              <div><span>{% trans "Centre on an object" %}</span><span>{% trans "double click" %}</span></div>
+              <div><span>{% trans "Centre on the selection" %}</span><kbd>F</kbd></div>
+              <div><span>{% trans "Perspective, top, front" %}</span><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
+              <h4>{% trans "Display" %}</h4>
+              <div><span>{% trans "Labels, walls, trays, cables" %}</span><span><kbd>L</kbd> <kbd>W</kbd> <kbd>T</kbd> <kbd>C</kbd></span></div>
+              <div><span>{% trans "Measure a distance" %}</span><kbd>M</kbd></div>
+              <div><span>{% trans "Deselect, stop measuring" %}</span><kbd>Esc</kbd></div>
+              <h4>{% trans "Edit layout" %}</h4>
+              <div><span>{% trans "Rotate the rack" %}</span><kbd>R</kbd></div>
+              <div><span>{% trans "Nudge by one step, by 10 mm" %}</span><span><kbd>←↑→↓</kbd> <kbd>Shift</kbd></span></div>
+              <div><span>{% trans "Take the rack off the floor" %}</span><kbd>Del</kbd></div>
+              <div><span>{% trans "Undo" %}</span><kbd>Ctrl+Z</kbd></div>
+              <h4>{% trans "Draw a tray" %}</h4>
+              <div><span>{% trans "Free angle" %}</span><kbd>Alt</kbd></div>
+              <div><span>{% trans "Remove the last point" %}</span><kbd>⌫</kbd></div>
+              <div><span>{% trans "Finish" %}</span><kbd>Enter</kbd></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="room3d-statusbar">
+          <span id="room3d-status">{% trans "Loading…" %}</span>
+          <span class="ms-auto font-monospace" id="room3d-coords"></span>
         </div>
       </div>
+
+      <aside class="room3d-side" id="room3d-side">
+        <div id="room3d-pool" class="room3d-section d-none">
+          <h3 class="room3d-section-title">{% trans "Racks to place" %}</h3>
+          <div class="text-secondary small mb-2">{% trans "Click a rack to put it on the first free spot." %}</div>
+          <div class="list-group list-group-flush" id="room3d-pool-list"></div>
+        </div>
+
+        <div id="room3d-info" class="room3d-section d-none">
+          <div class="d-flex align-items-start gap-2 mb-2">
+            <h3 class="room3d-section-title flex-fill mb-0" id="room3d-info-title"></h3>
+            <button type="button" class="btn-close" id="room3d-info-close" aria-label="{% trans "Close" %}"></button>
+          </div>
+          <div id="room3d-info-body"></div>
+        </div>
+
+        <div id="room3d-overview" class="room3d-overview"></div>
+      </aside>
     </div>
   </div>
 
-  <div class="row">
-    <div class="col col-12 col-lg-7">
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">{% trans "Cable trays" %} <span class="badge text-bg-secondary" id="room3d-tray-count">0</span></h2>
-          <div class="card-actions">
-            <span class="text-secondary small" id="room3d-tray-status"></span>
-          </div>
-        </div>
-        <div class="table-responsive">
-          <table class="table table-hover table-sm mb-0">
-            <thead>
-              <tr>
-                <th>{% trans "Tray" %}</th>
-                <th>{% trans "Carries" %}</th>
-                <th class="text-end">{% trans "Section" %}</th>
-                <th class="text-end">{% trans "Length" %}</th>
-                <th class="text-end">{% trans "Cables" %}</th>
-                <th style="width: 30%">{% trans "Fill" %}</th>
-              </tr>
-            </thead>
-            <tbody id="room3d-trays"></tbody>
-          </table>
-        </div>
-      </div>
+  {# Tables under the view #}
+  <div class="card room3d-tables">
+    <div class="card-header">
+      <ul class="nav nav-tabs card-header-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button type="button" class="nav-link active" data-room3d-tab="cables" role="tab">
+            {% trans "Cables" %} <span class="badge bg-secondary-lt ms-1" id="room3d-cable-count">0</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button type="button" class="nav-link" data-room3d-tab="trays" role="tab">
+            {% trans "Cable trays" %} <span class="badge bg-secondary-lt ms-1" id="room3d-tray-count">0</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button type="button" class="nav-link" data-room3d-tab="order" role="tab">
+            {% trans "Order list" %} <span class="badge bg-secondary-lt ms-1" id="room3d-order-count">0</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button type="button" class="nav-link" data-room3d-tab="unplaced" role="tab">
+            {% trans "Racks not placed" %} <span class="badge bg-secondary-lt ms-1" id="room3d-unplaced-count">0</span>
+          </button>
+        </li>
+      </ul>
     </div>
-    <div class="col col-12 col-lg-5">
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">{% trans "Order list" %}</h2>
-          <div class="card-actions">
-            <button type="button" class="btn btn-sm" id="room3d-order-csv">
-              <i class="mdi mdi-download"></i> {% trans "CSV" %}
+
+    <div class="room3d-tab" id="room3d-tab-cables">
+      <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2 border-bottom">
+        <div class="input-icon room3d-search">
+          <span class="input-icon-addon"><i class="mdi mdi-magnify"></i></span>
+          <input type="search" class="form-control form-control-sm" id="room3d-cable-search"
+                 placeholder="{% trans "Search a cable, a device, a rack…" %}" aria-label="{% trans "Search" %}">
+        </div>
+        <div class="btn-group" role="group">
+          <input type="radio" class="btn-check" name="room3d-cable-show" id="room3d-show-all" value="all" checked>
+          <label class="btn btn-sm" for="room3d-show-all">{% trans "All" %}</label>
+          <input type="radio" class="btn-check" name="room3d-cable-show" id="room3d-show-problems" value="problems">
+          <label class="btn btn-sm" for="room3d-show-problems">
+            {% trans "Problems" %} <span class="badge bg-danger text-white ms-1 d-none" id="room3d-problem-count"></span>
+          </label>
+          <input type="radio" class="btn-check" name="room3d-cable-show" id="room3d-show-unsynced" value="unsynced">
+          <label class="btn btn-sm" for="room3d-show-unsynced">
+            {% trans "To update" %} <span class="badge bg-warning text-white ms-1 d-none" id="room3d-unsynced-count"></span>
+          </label>
+        </div>
+        <span class="small" id="room3d-cable-filter"></span>
+        <span class="text-secondary small" id="room3d-cable-status"></span>
+        {% if can_change_cable %}
+          <div class="ms-auto d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-primary" id="room3d-lengths-fill">
+              <i class="mdi mdi-ruler"></i> {% trans "Fill in missing lengths" %}
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-warning" id="room3d-lengths-all">
+              {% trans "Overwrite all lengths" %}
             </button>
           </div>
-        </div>
-        <div class="table-responsive">
-          <table class="table table-sm mb-0">
-            <thead>
-              <tr>
-                <th>{% trans "Type" %}</th>
-                <th class="text-end">{% trans "Length" %}</th>
-                <th class="text-end">{% trans "Quantity" %}</th>
-                <th class="text-end">{% trans "Total" %}</th>
-              </tr>
-            </thead>
-            <tbody id="room3d-order"></tbody>
-          </table>
-        </div>
+        {% endif %}
+      </div>
+      <div class="table-responsive room3d-table-scroll">
+        <table class="table table-hover table-sm card-table mb-0 room3d-table">
+          <thead>
+            <tr>
+              <th class="w-1" data-sort="state" title="{% trans "State" %}"><i class="mdi mdi-check-circle-outline"></i></th>
+              <th data-sort="label">{% trans "Cable" %}</th>
+              <th data-sort="a">{% trans "Side A" %}</th>
+              <th data-sort="b">{% trans "Side B" %}</th>
+              <th class="text-end" data-sort="route">{% trans "Route" %}</th>
+              <th class="text-end" data-sort="length">{% trans "To order" %}</th>
+              <th class="text-end" data-sort="standard">{% trans "Standard length" %}</th>
+              <th class="text-end" data-sort="current">{% trans "In NetBox" %}</th>
+              <th class="w-1"></th>
+            </tr>
+          </thead>
+          <tbody id="room3d-cables"></tbody>
+        </table>
       </div>
     </div>
-  </div>
 
-  <div class="row" id="room3d-unplaced-row" hidden>
-    <div class="col col-12">
-      <div class="card">
-        <h2 class="card-header">{% trans "Racks of this location not placed yet" %}</h2>
-        <div class="card-body" id="room3d-unplaced"></div>
+    <div class="room3d-tab" id="room3d-tab-trays" hidden>
+      <div class="card-body py-2 d-flex align-items-center gap-2 border-bottom">
+        <span class="text-secondary small">{% trans "Click a tray to show it in the view." %}</span>
+        <span class="ms-auto small" id="room3d-tray-status"></span>
+      </div>
+      <div class="table-responsive room3d-table-scroll">
+        <table class="table table-hover table-sm card-table mb-0 room3d-table">
+          <thead>
+            <tr>
+              <th>{% trans "Tray" %}</th>
+              <th>{% trans "Carries" %}</th>
+              <th class="text-end">{% trans "Elevation" %}</th>
+              <th class="text-end">{% trans "Section" %}</th>
+              <th class="text-end">{% trans "Length" %}</th>
+              <th class="text-end">{% trans "Cables" %}</th>
+              <th style="width: 28%">{% trans "Fill" %}</th>
+            </tr>
+          </thead>
+          <tbody id="room3d-trays"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="room3d-tab" id="room3d-tab-order" hidden>
+      <div class="card-body py-2 d-flex align-items-center gap-2 border-bottom">
+        <span class="text-secondary small" id="room3d-order-summary"></span>
+        <button type="button" class="btn btn-sm ms-auto" id="room3d-order-csv">
+          <i class="mdi mdi-download"></i> {% trans "CSV" %}
+        </button>
+      </div>
+      <div class="table-responsive room3d-table-scroll">
+        <table class="table table-sm card-table mb-0 room3d-table">
+          <thead>
+            <tr>
+              <th>{% trans "Type" %}</th>
+              <th class="text-end">{% trans "Length" %}</th>
+              <th class="text-end">{% trans "Quantity" %}</th>
+              <th class="text-end">{% trans "Total" %}</th>
+            </tr>
+          </thead>
+          <tbody id="room3d-order"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="room3d-tab" id="room3d-tab-unplaced" hidden>
+      <div class="table-responsive room3d-table-scroll">
+        <table class="table table-sm card-table mb-0 room3d-table">
+          <thead>
+            <tr>
+              <th>{% trans "Rack" %}</th>
+              <th class="text-end">{% trans "Size" %}</th>
+              <th class="text-end">{% trans "Height" %}</th>
+              <th class="text-end">{% trans "Devices" %}</th>
+              <th class="w-1"></th>
+            </tr>
+          </thead>
+          <tbody id="room3d-unplaced"></tbody>
+        </table>
       </div>
     </div>
   </div>

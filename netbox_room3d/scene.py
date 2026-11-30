@@ -32,6 +32,8 @@ def _device(device, rack):
         'role': str(device.role) if device.role_id else None,
         'color': f'#{device.role.color}' if device.role_id and device.role.color else None,
         'status': device.status,
+        'status_label': device.get_status_display(),
+        'status_color': device.get_status_color(),
     }
 
 
@@ -47,8 +49,12 @@ def _rack(rack, devices):
         'depth': depth,
         'height': height,
         'u_height': rack.u_height,
+        'starting_unit': rack.starting_unit,
+        'desc_units': rack.desc_units,
         'rails_height': rack.u_height * RACK_UNIT_MM,
         'status': rack.status,
+        'status_label': rack.get_status_display(),
+        'status_color': rack.get_status_color(),
         'role': str(rack.role) if rack.role_id else None,
         'color': f'#{rack.role.color}' if rack.role_id and rack.role.color else None,
         'used_u': used_u,

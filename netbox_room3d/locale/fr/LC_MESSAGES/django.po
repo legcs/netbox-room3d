@@ -411,9 +411,6 @@ msgstr "Requête invalide."
 msgid "Perspective"
 msgstr "Perspective"
 
-msgid "Top"
-msgstr "Dessus"
-
 msgid "Labels"
 msgstr "Étiquettes"
 
@@ -428,9 +425,6 @@ msgstr "Modifier les goulottes"
 
 msgid "Draw a tray"
 msgstr "Dessiner une goulotte"
-
-msgid "Click the points of the tray"
-msgstr "Cliquez les points de la goulotte"
 
 msgid "Finish"
 msgstr "Terminer"
@@ -470,9 +464,6 @@ msgstr "Chargement…"
 
 msgid "Racks to place"
 msgstr "Baies à placer"
-
-msgid "Racks of this location not placed yet"
-msgstr "Baies de cet emplacement pas encore placées"
 
 # --- 3D view: tables ---
 
@@ -544,23 +535,14 @@ msgstr "Rôle"
 msgid "Status"
 msgstr "Statut"
 
-msgid "Used"
-msgstr "Occupé"
-
 msgid "Size"
 msgstr "Dimensions"
 
 msgid "Devices"
 msgstr "Appareils"
 
-msgid "Points"
-msgstr "Points"
-
 msgid "Edit"
 msgstr "Modifier"
-
-msgid "Delete"
-msgstr "Supprimer"
 
 msgid "of {n} % allowed"
 msgstr "sur {n} % autorisés"
@@ -598,8 +580,8 @@ msgstr "Départ des câbles"
 msgid "Rotate"
 msgstr "Tourner"
 
-msgid "Remove"
-msgstr "Retirer"
+msgid "Take off the plan"
+msgstr "Retirer du plan"
 
 msgid "Saving…"
 msgstr "Enregistrement…"
@@ -633,9 +615,6 @@ msgstr "Aucune goulotte dans cette salle pour l'instant."
 
 msgid "Nothing to order."
 msgstr "Rien à commander."
-
-msgid "{n} over the limit"
-msgstr "{n} au-dessus de la limite"
 
 msgid "Unspecified"
 msgstr "Non précisé"
@@ -672,15 +651,6 @@ msgstr "Aucun câble pour cette sélection."
 
 msgid "No cable ends in the racks of this room."
 msgstr "Aucun câble n'aboutit dans les baies de cette salle."
-
-msgid "{n} routed, {total} m to order"
-msgstr "{n} routés, {total} m à commander"
-
-msgid "{n} too short"
-msgstr "{n} trop courts"
-
-msgid "{n} over the limit of their type"
-msgstr "{n} au-delà de la limite de leur type"
 
 msgid "Preview, not saved"
 msgstr "Aperçu, non enregistré"
@@ -730,5 +700,368 @@ msgstr "point {n} en X {x}, Y {y}"
 msgid "Trays saved"
 msgstr "Goulottes enregistrées"
 
-msgid "{racks} racks, {devices} devices"
-msgstr "{racks} baies, {devices} appareils"
+# --- Interface remaniée : barre d'outils, panneau latéral, onglets ---
+
+msgid "Mode"
+msgstr "Mode"
+
+msgid "Look around the room (Esc)"
+msgstr "Parcourir la salle (Échap)"
+
+msgid "Place and move the racks"
+msgstr "Poser et déplacer les baies"
+
+msgid "Move the points of the trays, change their properties"
+msgstr "Déplacer les points des goulottes, changer leurs propriétés"
+
+msgid "Draw a new tray on the floor plan"
+msgstr "Dessiner une nouvelle goulotte sur le plan"
+
+msgid "Placing racks"
+msgstr "Placement des baies"
+
+msgid "Editing trays"
+msgstr "Modification des goulottes"
+
+msgid "Drawing a tray"
+msgstr "Dessin d'une goulotte"
+
+msgid "Camera"
+msgstr "Caméra"
+
+msgid "Top view"
+msgstr "Vue de dessus"
+
+msgid "Front view"
+msgstr "Vue de face"
+
+msgid "Centre on the selection"
+msgstr "Centrer sur la sélection"
+
+msgid "Layers"
+msgstr "Calques"
+
+msgid "Colour by"
+msgstr "Couleurs selon"
+
+msgid "Colour: role"
+msgstr "Couleurs : rôle"
+
+msgid "Colour: occupancy"
+msgstr "Couleurs : occupation"
+
+msgid "Colour: status"
+msgstr "Couleurs : statut"
+
+msgid "Measure"
+msgstr "Mesurer"
+
+msgid "Measure a distance"
+msgstr "Mesurer une distance"
+
+msgid "Keyboard shortcuts"
+msgstr "Raccourcis clavier"
+
+msgid "Show or hide the side panel"
+msgstr "Afficher ou masquer le panneau latéral"
+
+msgid "Full screen"
+msgstr "Plein écran"
+
+msgid "No rack is placed in this room yet"
+msgstr "Aucune baie n'est encore placée dans cette salle"
+
+msgid "Place the racks of the location on the floor plan to see them here."
+msgstr "Placez les baies de l'emplacement sur le plan pour les voir ici."
+
+msgid "Click a rack to put it on the first free spot."
+msgstr "Cliquez une baie pour la poser au premier endroit libre."
+
+msgid "Click two points on the floor · Shift keeps the line straight · Esc stops"
+msgstr "Cliquez deux points au sol · Maj garde la ligne droite · Échap arrête"
+
+# Raccourcis
+
+msgid "left drag"
+msgstr "glisser clic gauche"
+
+msgid "Pan"
+msgstr "Déplacer la vue"
+
+msgid "right drag"
+msgstr "glisser clic droit"
+
+msgid "Zoom"
+msgstr "Zoomer"
+
+msgid "wheel"
+msgstr "molette"
+
+msgid "Centre on an object"
+msgstr "Centrer sur un objet"
+
+msgid "double click"
+msgstr "double clic"
+
+msgid "Perspective, top, front"
+msgstr "Perspective, dessus, face"
+
+msgid "Display"
+msgstr "Affichage"
+
+msgid "Labels, walls, trays, cables"
+msgstr "Étiquettes, murs, goulottes, câbles"
+
+msgid "Deselect, stop measuring"
+msgstr "Désélectionner, arrêter la mesure"
+
+msgid "Rotate the rack"
+msgstr "Tourner la baie"
+
+msgid "Nudge by one step, by 10 mm"
+msgstr "Décaler d'un pas, de 10 mm"
+
+msgid "Take the rack off the floor"
+msgstr "Retirer la baie du plan"
+
+msgid "Free angle"
+msgstr "Angle libre"
+
+msgid "Remove the last point"
+msgstr "Retirer le dernier point"
+
+# Détails de la sélection
+
+msgid "Device"
+msgstr "Appareil"
+
+msgid "Occupancy"
+msgstr "Occupation"
+
+msgid "Front elevation"
+msgstr "Élévation de face"
+
+msgid "No cable."
+msgstr "Aucun câble."
+
+msgid "{n} more in the table"
+msgstr "{n} de plus dans le tableau"
+
+msgid "Centre"
+msgstr "Centrer"
+
+msgid "Move"
+msgstr "Déplacer"
+
+msgid "Open in NetBox"
+msgstr "Ouvrir dans NetBox"
+
+msgid "No length in NetBox yet"
+msgstr "Pas encore de longueur dans NetBox"
+
+msgid "Differs from the computed length"
+msgstr "Différente de la longueur calculée"
+
+msgid "Up to date"
+msgstr "À jour"
+
+# Synthèse de la salle
+
+msgid "rack placed"
+msgstr "baie placée"
+
+msgid "racks placed"
+msgstr "baies placées"
+
+msgid "{n} rack still to place"
+msgstr "{n} baie encore à placer"
+
+msgid "{n} racks still to place"
+msgstr "{n} baies encore à placer"
+
+msgid "of the rack units used"
+msgstr "des U occupés"
+
+msgid "devices in the racks"
+msgstr "appareils dans les baies"
+
+msgid "cables routed"
+msgstr "câbles routés"
+
+msgid "of cable to order"
+msgstr "de câble à commander"
+
+msgid "tray"
+msgstr "goulotte"
+
+msgid "trays"
+msgstr "goulottes"
+
+msgid "fullest at {n} %"
+msgstr "la plus pleine à {n} %"
+
+msgid "Needs attention"
+msgstr "Points d'attention"
+
+msgid "Legend"
+msgstr "Légende"
+
+msgid "Click a rack, a device or a tray to see its details; double click to centre on it."
+msgstr "Cliquez une baie, un appareil ou une goulotte pour voir le détail ; double-cliquez pour centrer la vue dessus."
+
+msgid "{n} cable has no route through the trays"
+msgstr "{n} câble n'a pas de trajet par les goulottes"
+
+msgid "{n} cables have no route through the trays"
+msgstr "{n} câbles n'ont pas de trajet par les goulottes"
+
+msgid "{n} cable is longer than its type allows"
+msgstr "{n} câble dépasse la longueur que son type permet"
+
+msgid "{n} cables are longer than their type allows"
+msgstr "{n} câbles dépassent la longueur que leur type permet"
+
+msgid "{n} cable is shorter in NetBox than its route"
+msgstr "{n} câble est plus court dans NetBox que son trajet"
+
+msgid "{n} cables are shorter in NetBox than their route"
+msgstr "{n} câbles sont plus courts dans NetBox que leur trajet"
+
+msgid "Tray {name} is {fill} % full, over {max} %"
+msgstr "La goulotte {name} est remplie à {fill} %, au-delà de {max} %"
+
+msgid "{n} cable length to write in NetBox"
+msgstr "{n} longueur de câble à écrire dans NetBox"
+
+msgid "{n} cable lengths to write in NetBox"
+msgstr "{n} longueurs de câble à écrire dans NetBox"
+
+msgid "{n} cable leads out of this room"
+msgstr "{n} câble sort de cette salle"
+
+msgid "{n} cables lead out of this room"
+msgstr "{n} câbles sortent de cette salle"
+
+msgid "Rack {name} is {n} % full"
+msgstr "La baie {name} est occupée à {n} %"
+
+msgid "{n} rack of the location is not placed"
+msgstr "{n} baie de l'emplacement n'est pas placée"
+
+msgid "{n} racks of the location are not placed"
+msgstr "{n} baies de l'emplacement ne sont pas placées"
+
+msgid "Nothing to report."
+msgstr "Rien à signaler."
+
+msgid "No role"
+msgstr "Sans rôle"
+
+msgid "{n} other"
+msgstr "{n} autre"
+
+msgid "{n} others"
+msgstr "{n} autres"
+
+msgid "Devices by role"
+msgstr "Appareils par rôle"
+
+msgid "Racks by occupancy"
+msgstr "Baies par occupation"
+
+msgid "Racks and devices by status"
+msgstr "Baies et appareils par statut"
+
+msgid "Fill well under the limit"
+msgstr "Remplissage bien sous la limite"
+
+msgid "Fill close to the limit"
+msgstr "Remplissage proche de la limite"
+
+msgid "Fill over the limit"
+msgstr "Remplissage au-delà de la limite"
+
+msgid "Route of a cable"
+msgstr "Trajet d'un câble"
+
+msgid "Selected cable"
+msgstr "Câble sélectionné"
+
+msgid "Corner of a rack where its cables run"
+msgstr "Coin d'une baie où passent ses câbles"
+
+msgid "Front of a rack"
+msgstr "Avant d'une baie"
+
+# Barre d'état
+
+msgid "{n} rack"
+msgstr "{n} baie"
+
+msgid "{n} racks"
+msgstr "{n} baies"
+
+msgid "{n} device"
+msgstr "{n} appareil"
+
+msgid "{n} devices"
+msgstr "{n} appareils"
+
+# Onglets et tableaux
+
+msgid "Racks not placed"
+msgstr "Baies non placées"
+
+msgid "Search a cable, a device, a rack…"
+msgstr "Rechercher un câble, un appareil, une baie…"
+
+msgid "Search"
+msgstr "Rechercher"
+
+msgid "All"
+msgstr "Tous"
+
+msgid "Problems"
+msgstr "Problèmes"
+
+msgid "To update"
+msgstr "À mettre à jour"
+
+msgid "State"
+msgstr "État"
+
+msgid "No cable matches."
+msgstr "Aucun câble ne correspond."
+
+msgid "{n} cable routed, {total} m to order"
+msgstr "{n} câble routé, {total} m à commander"
+
+msgid "{n} cables routed, {total} m to order"
+msgstr "{n} câbles routés, {total} m à commander"
+
+msgid "{n} length written"
+msgstr "{n} longueur écrite"
+
+msgid "Click a tray to show it in the view."
+msgstr "Cliquez une goulotte pour la montrer dans la vue."
+
+msgid "{n} tray over the limit"
+msgstr "{n} goulotte au-delà de la limite"
+
+msgid "{n} trays over the limit"
+msgstr "{n} goulottes au-delà de la limite"
+
+msgid "{n} cable, {total} m in all"
+msgstr "{n} câble, {total} m en tout"
+
+msgid "{n} cables, {total} m in all"
+msgstr "{n} câbles, {total} m en tout"
+
+msgid "Place"
+msgstr "Placer"
+
+msgid "Every rack of the location is placed."
+msgstr "Toutes les baies de l'emplacement sont placées."
+
+msgid "Viewing"
+msgstr "Consultation"

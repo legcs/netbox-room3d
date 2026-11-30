@@ -1,0 +1,346 @@
+/* 3D view of a room. Colours come from NetBox's theme (Tabler variables), so light and dark both work. */
+
+.room3d-card {
+  --room3d-side-width: 340px;
+  --room3d-accent: var(--tblr-primary);
+  container-type: inline-size;
+  overflow: hidden;
+}
+.room3d-card:fullscreen {
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  background: var(--tblr-bg-surface);
+}
+.room3d-card:fullscreen .room3d-wrap { flex: 1; height: auto; }
+
+/* --- Toolbar ----------------------------------------------------------------------------------- */
+
+.room3d-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding: .5rem .75rem;
+}
+.room3d-toolbar .btn i.mdi { font-size: 1.05rem; line-height: 1; }
+.room3d-toolbar .btn > span { margin-left: .35rem; }
+.room3d-toolbar .btn-icon { padding-left: .45rem; padding-right: .45rem; }
+.room3d-modes .btn.active {
+  background: var(--room3d-accent);
+  border-color: var(--room3d-accent);
+  color: #fff;
+}
+.room3d-modes .btn:disabled { opacity: .45; }
+.room3d-colour { width: auto; max-width: 180px; }
+#room3d-measure.active { background: #f59f00; border-color: #f59f00; color: #1d1d1d; }
+
+/* Words of the buttons go when the card is narrow: the icons and their tooltips stay */
+@container (max-width: 1250px) {
+  .room3d-modes .btn:not(.active) > span { display: none; }
+}
+@container (max-width: 980px) {
+  .room3d-modes .btn > span, #room3d-measure > span, #room3d-layers-button > span { display: none; }
+  .room3d-card { --room3d-side-width: 290px; }
+}
+
+.room3d-menu { position: relative; }
+.room3d-menu-panel {
+  position: absolute;
+  top: calc(100% + .25rem);
+  left: 0;
+  z-index: 20;
+  min-width: 220px;
+  padding: .5rem .75rem;
+  background: var(--tblr-bg-surface);
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  box-shadow: var(--tblr-box-shadow-dropdown, 0 .5rem 1rem rgba(0, 0, 0, .15));
+}
+.room3d-menu-panel .form-check { display: flex; align-items: center; gap: .25rem; margin: .35rem 0; }
+.room3d-menu-panel kbd { margin-left: .35rem; font-size: .7rem; }
+
+.room3d-modebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  padding: .4rem .75rem;
+  border-bottom: 1px solid var(--tblr-border-color);
+  background: color-mix(in srgb, var(--room3d-accent) 8%, var(--tblr-bg-surface));
+}
+.room3d-mode-badge { background: var(--room3d-accent); color: #fff; font-weight: 600; }
+.room3d-modebar .form-select { width: auto; }
+
+/* --- View and side panel ------------------------------------------------------------------------ */
+
+.room3d-wrap {
+  display: flex;
+  height: calc(100vh - 250px);
+  min-height: 520px;
+}
+.room3d-stage { position: relative; flex: 1; min-width: 0; }
+.room3d-canvas { position: absolute; inset: 0; }
+.room3d-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+
+.room3d-side {
+  width: var(--room3d-side-width);
+  flex: none;
+  overflow-y: auto;
+  border-left: 1px solid var(--tblr-border-color);
+  background: var(--tblr-bg-surface);
+}
+.room3d-wrap.room3d-side-hidden .room3d-side { display: none; }
+#room3d-side-toggle.active { color: var(--room3d-accent); }
+
+/* In a mode, the side panel is the mode's: the summary of the room steps aside */
+.room3d-card:not([data-mode="view"]) .room3d-overview { display: none; }
+
+.room3d-section { padding: .85rem 1rem; border-bottom: 1px solid var(--tblr-border-color); }
+.room3d-section-title { font-size: .95rem; font-weight: 600; margin-bottom: .5rem; }
+.room3d-section-title a { color: inherit; }
+.room3d-subtitle {
+  margin: .9rem 0 .35rem;
+  font-size: .7rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--tblr-secondary);
+}
+.room3d-attrs { width: 100%; font-size: .85rem; }
+.room3d-attrs th { width: 38%; font-weight: normal; color: var(--tblr-secondary); padding: .15rem .5rem .15rem 0; vertical-align: top; }
+.room3d-attrs td { padding: .15rem 0; }
+.room3d-swatch {
+  display: inline-block;
+  width: .75rem;
+  height: .75rem;
+  margin-right: .35rem;
+  border-radius: 3px;
+  vertical-align: -1px;
+  border: 1px solid rgba(0, 0, 0, .15);
+}
+.room3d-bar { height: .4rem; border-radius: 1rem; background: var(--tblr-border-color); overflow: hidden; }
+.room3d-bar > div { height: 100%; border-radius: 1rem; }
+
+#room3d-pool-list .list-group-item { cursor: pointer; padding: .4rem .5rem; display: flex; align-items: center; gap: .4rem; }
+
+/* Racks drawn as a front elevation in the side panel */
+.room3d-elev-wrap { display: flex; justify-content: center; padding: .25rem 0 .5rem 1.5rem; }
+.room3d-elev {
+  position: relative;
+  width: 150px;
+  border: 3px solid var(--tblr-secondary);
+  border-top-width: 4px;
+  border-bottom-width: 6px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(to top, transparent 0, transparent calc(var(--u) - 1px),
+              color-mix(in srgb, var(--tblr-border-color) 70%, transparent) calc(var(--u) - 1px), color-mix(in srgb, var(--tblr-border-color) 70%, transparent) var(--u));
+}
+.room3d-elev-u {
+  position: absolute;
+  left: -1.7rem;
+  width: 1.3rem;
+  text-align: right;
+  font-size: .6rem;
+  line-height: 1;
+  color: var(--tblr-secondary);
+  transform: translateY(50%);
+}
+.room3d-elev-dev {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--dev);
+  color: #fff;
+  font-size: .62rem;
+  line-height: 1;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 2px rgba(0, 0, 0, .7);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25);
+  cursor: pointer;
+}
+.room3d-elev-dev span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.room3d-elev-dev.rear {
+  background: repeating-linear-gradient(135deg, var(--dev) 0, var(--dev) 4px,
+              color-mix(in srgb, var(--dev) 55%, transparent) 4px, color-mix(in srgb, var(--dev) 55%, transparent) 8px);
+}
+.room3d-elev-dev:hover, .room3d-elev-dev.active { outline: 2px solid #ffc233; outline-offset: 1px; z-index: 1; }
+
+.room3d-cable-list .list-group-item { font-size: .82rem; background: transparent; }
+
+/* Summary of the room */
+.room3d-overview { padding: .85rem 1rem; }
+.room3d-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.room3d-kpi {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .55rem .6rem;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+}
+.room3d-kpi-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--room3d-accent) 15%, transparent);
+  color: var(--room3d-accent);
+  font-size: 1.1rem;
+}
+.room3d-kpi-value { font-size: 1.05rem; font-weight: 600; line-height: 1.15; }
+.room3d-kpi-label { font-size: .72rem; color: var(--tblr-secondary); line-height: 1.2; }
+
+.room3d-issues { display: flex; flex-direction: column; gap: .3rem; }
+.room3d-issue {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  padding: .4rem .55rem;
+  border: 1px solid var(--tblr-border-color);
+  border-left-width: 3px;
+  border-radius: var(--tblr-border-radius);
+  background: transparent;
+  color: inherit;
+  font-size: .82rem;
+  text-align: left;
+}
+.room3d-issue[data-issue]:hover { background: color-mix(in srgb, var(--tblr-secondary) 8%, transparent); cursor: pointer; }
+.room3d-issue i.mdi { font-size: 1rem; }
+.room3d-issue-danger { border-left-color: var(--tblr-danger); }
+.room3d-issue-danger i.mdi { color: var(--tblr-danger); }
+.room3d-issue-warning { border-left-color: var(--tblr-warning); }
+.room3d-issue-warning i.mdi { color: var(--tblr-warning); }
+.room3d-issue-info { border-left-color: var(--tblr-info); }
+.room3d-issue-info i.mdi { color: var(--tblr-info); }
+.room3d-issue-ok { border-left-color: var(--tblr-success); }
+.room3d-issue-ok i.mdi { color: var(--tblr-success); }
+
+.room3d-legend { display: flex; flex-direction: column; gap: .2rem; font-size: .8rem; }
+.room3d-legend-line { display: inline-block; width: 1.1rem; height: 3px; margin-right: .45rem; vertical-align: middle; border-radius: 2px; }
+
+/* --- Overlays on the view ----------------------------------------------------------------------- */
+
+.room3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.room3d-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tblr-bg-surface) 88%, transparent);
+  color: var(--tblr-body-color);
+  font: 600 11px/1.35 var(--tblr-font-sans-serif, system-ui, sans-serif);
+  white-space: nowrap;
+  will-change: transform;
+}
+.room3d-label-extra { margin-left: .3rem; font-weight: 500; color: var(--tblr-secondary); }
+.room3d-label-axis { border: 0; background: transparent; font-weight: 700; color: var(--tblr-secondary); }
+.room3d-label-tray { font-weight: 500; font-size: 10px; border-color: #d9a441; color: var(--tblr-secondary); }
+.room3d-label-dim {
+  border: 0;
+  background: #ffc233;
+  color: #1d1d1d;
+  font-size: 11px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+}
+.room3d-label-measure { border: 0; background: #f59f00; color: #1d1d1d; font-size: 12px; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+.room3d-label-measure small { display: block; font-weight: 500; font-size: 10px; opacity: .8; }
+
+.room3d-tip {
+  position: absolute;
+  z-index: 3;
+  display: none;
+  padding: .2rem .5rem;
+  border-radius: 4px;
+  background: rgba(20, 24, 31, .92);
+  color: #fff;
+  font-size: .78rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.room3d-statusbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  gap: 1rem;
+  padding: .25rem .75rem;
+  background: color-mix(in srgb, var(--tblr-bg-surface) 82%, transparent);
+  border-top: 1px solid var(--tblr-border-color);
+  font-size: .75rem;
+  color: var(--tblr-secondary);
+  pointer-events: none;
+}
+.room3d-statusbar .text-danger { color: var(--tblr-danger) !important; font-weight: 600; }
+
+.room3d-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--tblr-bg-surface) 60%, transparent);
+}
+.room3d-overlay.d-none { display: none; }
+#room3d-empty { background: transparent; pointer-events: none; }
+.room3d-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .25rem;
+  max-width: 320px;
+  padding: 1.25rem 1.5rem;
+  text-align: center;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius-lg, 8px);
+  background: var(--tblr-bg-surface);
+  box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .15);
+  pointer-events: auto;
+}
+.room3d-empty-box > i.mdi { font-size: 2rem; color: var(--tblr-secondary); }
+
+.room3d-shortcuts {
+  position: absolute;
+  top: .75rem;
+  left: 50%;
+  z-index: 6;
+  width: min(460px, calc(100% - 1.5rem));
+  max-height: calc(100% - 3rem);
+  overflow: auto;
+  transform: translateX(-50%);
+  box-shadow: 0 .75rem 2rem rgba(0, 0, 0, .3);
+}
+.room3d-keys h4 { margin: .6rem 0 .25rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--tblr-secondary); }
+.room3d-keys h4:first-child { margin-top: 0; }
+.room3d-keys > div { display: flex; justify-content: space-between; gap: 1rem; padding: .12rem 0; font-size: .83rem; }
+.room3d-keys kbd { font-size: .7rem; }
+
+/* --- Tables ------------------------------------------------------------------------------------- */
+
+.room3d-tables .card-header { padding-bottom: 0; }
+.room3d-tables .nav-link { display: flex; align-items: center; }
+.room3d-table-scroll { max-height: 520px; overflow: auto; }
+.room3d-table thead th { position: sticky; top: 0; z-index: 1; background: var(--tblr-bg-surface); }
+.room3d-table th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
+.room3d-table th[data-sort]:hover { color: var(--tblr-body-color); }
+.room3d-table th[data-sort].sorted::after { content: " ▲"; font-size: .65em; }
+.room3d-table th[data-sort].sorted.desc::after { content: " ▼"; }
+#room3d-cables tr, #room3d-trays tr { cursor: pointer; }
+#room3d-cables tr.room3d-selected > td, #room3d-trays tr.room3d-selected > td {
+  background: color-mix(in srgb, var(--room3d-accent) 14%, transparent);
+}
+.room3d-search { width: 300px; max-width: 100%; }
