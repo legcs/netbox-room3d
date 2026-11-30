@@ -284,3 +284,7 @@ au texte une formulation propre au plugin quand celle de NetBox ne convient pas.
 ## Composants tiers
 
 Three.js 0.171 (licence MIT) est embarqué dans `netbox_room3d/static/netbox_room3d/vendor/`, avec sa licence.
+
+## Licence
+
+Apache 2.0, voir le fichier [LICENSE](LICENSE). Three.js, embarqué, est sous licence MIT.
