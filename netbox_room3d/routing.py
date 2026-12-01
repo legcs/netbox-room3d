@@ -1,6 +1,7 @@
 """
 Routes cables through a room: from a device up (or down) to a cable tray, along the trays, and back to the
-other device. Lengths are millimetres. The graph is small (a room), so it is rebuilt on demand.
+other device. Lengths are millimetres. The graph is small (a room), so it is rebuilt on demand;
+the shortest ways from each rack are computed once and shared by all the cables leaving it.
 """
 import heapq
 import math
@@ -84,6 +85,7 @@ class RoomGraph:
         self.trays = []        # id of the tray of each node, None for rack nodes
         self.edges = []        # per node: list of (other node, cost)
         self.racks = {}        # rack id -> {'top': node, 'bottom': node, 'x', 'y', 'height'}
+        self._trees = {}       # (rack id, end, forbidden trays) -> shortest ways from there (see _tree)
 
         self._stations = [[] for _ in trays]   # per tray: (segment, t, node)
         self._paths = [[tuple(point) for point in tray.path] for tray in trays]
@@ -215,6 +217,55 @@ class RoomGraph:
 
     # --- routing -------------------------------------------------------------------------------
 
+    @staticmethod
+    def _nearest(rack, forbidden):
+        """
+        Ways out of `rack`: through the nearest tray above it and the nearest tray under the floor, among those a
+        cable may use; never through a farther one, even when that would make a shorter cable.
+        """
+        best = {}
+        for link in rack['links']:
+            if link['tray'] in forbidden:
+                continue
+            if link['end'] not in best or link['distance'] < best[link['end']]['distance']:
+                best[link['end']] = link
+        return list(best.values())
+
+    def _tree(self, rack_id, end, forbidden):
+        """
+        Shortest ways from the top (`end` 'top') or the foot ('bottom') of a rack to every node, without the trays
+        in `forbidden`: ({node: distance}, {node: previous node}). Kept, as every cable leaving that rack needs it.
+        """
+        key = (rack_id, end, frozenset(forbidden))
+        tree = self._trees.get(key)
+        if tree is not None:
+            return tree
+        rack = self.racks[rack_id]
+        root = rack[end]
+        distances = {root: 0.0}
+        previous = {}
+        for link in self._nearest(rack, forbidden):
+            if link['end'] == end and link['cost'] < distances.get(link['node'], math.inf):
+                distances[link['node']] = link['cost']
+                previous[link['node']] = root
+        queue = [(cost, node) for node, cost in distances.items()]
+        heapq.heapify(queue)
+        edges, trays = self.edges, self.trays
+        while queue:
+            cost, node = heapq.heappop(queue)
+            if cost > distances.get(node, math.inf):
+                continue
+            for other, weight in edges[node]:
+                if trays[other] in forbidden:
+                    continue
+                candidate = cost + weight
+                if candidate < distances.get(other, math.inf):
+                    distances[other] = candidate
+                    previous[other] = node
+                    heapq.heappush(queue, (candidate, other))
+        tree = self._trees[key] = (distances, previous)
+        return tree
+
     def route(self, rack_a, height_a, rack_b, height_b, forbidden=()):
         """
         Shortest way from a point at `height_a` in rack `rack_a` to a point at `height_b` in rack `rack_b`.
@@ -240,56 +291,34 @@ class RoomGraph:
                 'segments': [],
             }
 
-        # A rack is left through the nearest tray above it and the nearest tray under the floor, among those
-        # the cable may use; never through a farther one, even when that would make a shorter cable
-        def nearest(rack):
-            best = {}
-            for link in rack['links']:
-                if link['tray'] in forbidden:
-                    continue
-                if link['end'] not in best or link['distance'] < best[link['end']]['distance']:
-                    best[link['end']] = link
-            return list(best.values())
+        # Shortest ways from the top and from the foot of rack A, computed once per rack, end and set of forbidden
+        # trays (see _tree), then joined with the height of the device
+        start_top = a['side'] + max(a['height'] - height_a, 0)
+        start_bottom = a['side'] + max(height_a, 0)
+        tree_top = self._tree(rack_a, 'top', forbidden)
+        tree_bottom = self._tree(rack_a, 'bottom', forbidden)
 
-        distances = {
-            a['top']: a['side'] + max(a['height'] - height_a, 0),
-            a['bottom']: a['side'] + max(height_a, 0),
-        }
-        previous = {}
-        for link in nearest(a):
-            candidate = distances[a[link['end']]] + link['cost']
-            if candidate < distances.get(link['node'], math.inf):
-                distances[link['node']] = candidate
-                previous[link['node']] = a[link['end']]
-        queue = [(cost, node) for node, cost in distances.items()]
-        heapq.heapify(queue)
-        while queue:
-            cost, node = heapq.heappop(queue)
-            if cost > distances.get(node, math.inf):
-                continue
-            for other, weight in self.edges[node]:
-                if self.trays[other] in forbidden:
-                    continue
-                candidate = cost + weight
-                if candidate < distances.get(other, math.inf):
-                    distances[other] = candidate
-                    previous[other] = node
-                    heapq.heappush(queue, (candidate, other))
+        def distance(node):
+            return min(start_top + tree_top[0].get(node, math.inf), start_bottom + tree_bottom[0].get(node, math.inf))
 
         up, down = max(b['height'] - height_b, 0) + b['side'], max(height_b, 0) + b['side']
         # (length, last node before the rack or None, node of the rack)
         exits = [
-            (distances.get(b['top'], math.inf) + up, -1, b['top']),
-            (distances.get(b['bottom'], math.inf) + down, -1, b['bottom']),
+            (distance(b['top']) + up, -1, b['top']),
+            (distance(b['bottom']) + down, -1, b['bottom']),
         ]
-        for link in nearest(b):
+        for link in self._nearest(b, forbidden):
             inside = up if link['end'] == 'top' else down
-            exits.append((distances.get(link['node'], math.inf) + link['cost'] + inside, link['node'], b[link['end']]))
+            exits.append((distance(link['node']) + link['cost'] + inside, link['node'], b[link['end']]))
         length, through, node = min(exits)
         if math.isinf(length):
             return None
 
-        chain = [node] if through == -1 else [through]
+        # The way back follows the tree the last node was reached from
+        first = node if through == -1 else through
+        top_way = start_top + tree_top[0].get(first, math.inf)
+        previous = tree_top[1] if top_way <= start_bottom + tree_bottom[0].get(first, math.inf) else tree_bottom[1]
+        chain = [first]
         while chain[-1] in previous:
             chain.append(previous[chain[-1]])
         chain.reverse()

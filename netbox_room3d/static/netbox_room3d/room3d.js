@@ -1931,7 +1931,14 @@ class CablePanel {
   async load() {
     const response = await fetch(host.dataset.cablesUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-    this.set(await response.json());
+    const report = await response.json();
+    this.pending = Boolean(report.pending);
+    this.set(report);
+    // The server is still computing lengths in the background: look again shortly
+    clearTimeout(this.pendingTimer);
+    if (this.pending) {
+      this.pendingTimer = setTimeout(() => this.load().catch(() => {}), 2000);
+    }
   }
 
   // What the cables would become with trays that are not saved yet
@@ -2203,6 +2210,7 @@ class CablePanel {
       ? tn(routed.length, '{n} cable routed, {total} m to order', '{n} cables routed, {total} m to order', { total: fmt(total, 1) })
       : '';
     if (this.preview_shown) this.status.textContent = `${t('Preview, not saved')} · ${this.status.textContent}`;
+    else if (this.pending) this.status.textContent = `${t('Lengths being updated…')} · ${this.status.textContent}`;
   }
 
   async write(cables, overwrite) {

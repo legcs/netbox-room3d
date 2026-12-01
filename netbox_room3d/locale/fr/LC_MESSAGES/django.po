@@ -661,6 +661,9 @@ msgstr "Aperçu"
 msgid "Writing…"
 msgstr "Écriture…"
 
+msgid "Lengths being updated…"
+msgstr "Longueurs en cours de mise à jour…"
+
 msgid "{n} lengths written"
 msgstr "{n} longueurs écrites"
 

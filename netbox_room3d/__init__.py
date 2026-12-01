@@ -36,6 +36,10 @@ class Room3DConfig(PluginConfig):
         # whose length was the computed one); 'missing' only fills the cables without a length; 'off' leaves
         # lengths to the buttons of the 3D view. Lengths typed by hand are never changed.
         'auto_lengths': 'managed',
+        # Where that computation runs: True hands it to NetBox's background worker (netbox-rq), so a save does
+        # not wait for the cables of a large room; False computes it in the request, once it is committed. Without
+        # a worker reachable, it is computed in the request.
+        'auto_lengths_background': True,
 
         # Recommended length = route x (1 + slack_percent / 100) + 2 x termination_slack
         'slack_percent': 10,

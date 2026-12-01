@@ -6,6 +6,7 @@ from netbox.api.viewsets import NetBoxModelViewSet
 from .. import filtersets
 from ..models import CableTray, RackPlacement, Room
 from ..cables import room_report
+from ..jobs import pending
 from ..scene import build_scene
 from .serializers import CableTraySerializer, RackPlacementSerializer, RoomSerializer
 
@@ -27,7 +28,11 @@ class RoomViewSet(NetBoxModelViewSet):
         """
         The cables of the room with their routes and lengths, the fill of the trays and the list to order.
         """
-        return Response(room_report(self.get_object(), request.user))
+        room = self.get_object()
+        report = room_report(room, request.user)
+        # Lengths still being computed by the background worker (see jobs.py)
+        report['pending'] = pending(room.pk)
+        return Response(report)
 
 
 class RackPlacementViewSet(NetBoxModelViewSet):

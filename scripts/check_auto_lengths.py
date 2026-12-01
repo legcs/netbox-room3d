@@ -2,12 +2,14 @@
 # committed, which a rolled back transaction would never show. Works on the demonstration room and puts back
 # everything it changes at the end.
 #   docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < scripts/check_auto_lengths.py
+import time
 from decimal import Decimal
 
 from django.conf import settings
 
 from dcim.models import Cable, Device, Interface
 from netbox_room3d.cables import room_cables
+from netbox_room3d.jobs import pending
 from netbox_room3d.models import CableTray, ManagedCableLength, Room
 
 room = Room.objects.get(location__slug='server-room-a')
@@ -47,11 +49,14 @@ original = {
     'managed': ManagedCableLength.objects.filter(cable=cable).values_list('length', flat=True).first(),
     'position': core_a.position,
     'mode': config.get('auto_lengths'),
+    'background': config.get('auto_lengths_background'),
 }
 shifted = [[x + 400, y] for x, y in original['path']]
 made = []
 
 try:
+    # Computed in the request, to check the result right after each save; the worker is checked at the end
+    config['auto_lengths_background'] = False
     config['auto_lengths'] = 'managed'
 
     # A cable whose length is the computed one, not yet known to the plugin, is adopted when the room changes
@@ -106,6 +111,20 @@ try:
     made += [third, a3, b3]
     check("'off' writes nothing", length(third.pk) is None)
 
+    # In the background: the save returns at once, the worker writes the length shortly after
+    config['auto_lengths'] = 'managed'
+    config['auto_lengths_background'] = True
+    fourth, a4, b4 = connect(core_a, core_b, 'room3d-check-4')
+    made += [fourth, a4, b4]
+    check('background: room marked as pending', pending(room.pk) or length(fourth.pk) is not None)
+    for _ in range(60):
+        if length(fourth.pk) is not None and not pending(room.pk):
+            break
+        time.sleep(0.5)
+    check('background: worker wrote the length', length(fourth.pk) == computed(fourth.pk), length(fourth.pk))
+    check('background: no longer pending', not pending(room.pk))
+    config['auto_lengths_background'] = False
+
 finally:
     # Put everything back, without the plugin writing while it is done
     config['auto_lengths'] = 'off'
@@ -128,6 +147,10 @@ finally:
     ManagedCableLength.objects.filter(cable=cable).delete()
     if original['managed'] is not None:
         ManagedCableLength.objects.create(cable=cable, length=original['managed'])
+    if original['background'] is None:
+        config.pop('auto_lengths_background', None)
+    else:
+        config['auto_lengths_background'] = original['background']
     if original['mode'] is None:
         config.pop('auto_lengths', None)
     else:

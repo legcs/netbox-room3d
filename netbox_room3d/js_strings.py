@@ -88,6 +88,7 @@ JS_STRINGS = (
     'No cable for this selection.',
     'No cable ends in the racks of this room.',
     'Preview, not saved',
+    'Lengths being updated…',
     'Writing…',
     'Failed',
     'of the rack units used',

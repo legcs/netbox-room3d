@@ -3,8 +3,9 @@ Keeps the lengths of NetBox cables in line with the rooms, without anyone openin
 
 When a cable is connected, or when a rack placement, a cable tray, a device or a rack changes, the rooms
 concerned are noted; once the change is committed, the cables of those rooms get their length (see
-cables.update_lengths and the `auto_lengths` setting). Each room is computed once per transaction, so a bulk
-import or a bulk edit costs one computation per room.
+cables.update_lengths and the `auto_lengths` setting), by NetBox's background worker unless
+`auto_lengths_background` is off (see jobs.py). Each room is computed once per transaction, so a bulk import or
+a bulk edit costs one computation per room.
 
 Before a placement, a tray, a device or a rack changes, the cables whose length is the computed one are
 adopted: the plugin then keeps them up to date, as it does for the lengths it wrote itself. A length typed by
@@ -73,13 +74,16 @@ def schedule(room_ids):
 
 
 def _flush():
-    from .cables import update_lengths
+    from .jobs import enqueue, update_rooms
 
     rooms = getattr(local, 'rooms', None) or set()
     local.rooms = set()
     local.adopted = set()
-    for room in Room.objects.filter(pk__in=rooms):
-        update_lengths(room)
+    if not rooms:
+        return
+    if get_plugin_config('netbox_room3d', 'auto_lengths_background') and enqueue(rooms):
+        return
+    update_rooms(rooms)
 
 
 @receiver(request_started)

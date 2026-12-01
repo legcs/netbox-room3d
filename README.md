@@ -196,7 +196,11 @@ personne n'ouvre la vue 3D :
   dimensions, ou qu'une goulotte est créée, modifiée ou supprimée, les longueurs de la salle sont recalculées ;
 - seules changent les longueurs que le plugin a écrites lui-même, ou qui valaient la longueur calculée juste
   avant la modification. Une longueur saisie à la main, différente du calcul, n'est jamais touchée ;
-- le calcul se fait une fois par salle et par transaction : un import de mille câbles ne coûte qu'un calcul.
+- le calcul se fait une fois par salle et par transaction : un import de mille câbles ne coûte qu'un calcul ;
+- il est confié au worker de NetBox (`netbox-rq`, le conteneur `netbox-worker` avec netbox-docker) : un
+  enregistrement n'attend pas le calcul de la salle. La vue 3D indique « Longueurs en cours de mise à jour » et
+  recharge les câbles une fois le calcul fini. Sans worker joignable, le calcul se fait dans la requête
+  (`auto_lengths_background: False` pour toujours le faire ainsi).
 
 Autres valeurs : `"missing"` remplit seulement les câbles sans longueur, `"off"` laisse les longueurs aux
 boutons de la vue 3D. Les modifications apparaissent dans le journal des modifications de chaque câble.
@@ -209,6 +213,24 @@ salle, `--overwrite` remplace aussi les longueurs saisies à la main :
 python3 manage.py room3d_lengths --dry-run
 python3 manage.py room3d_lengths
 ```
+
+### Grandes installations
+
+Mesures sur une salle de 200 baies et 3 000 câbles (`scripts/bench_large_room.py`, poste de développement) :
+
+| Opération | Durée |
+|---|---|
+| Ouvrir la vue 3D (scène) | 0,06 s |
+| Tableau des câbles (trajets, remplissage, commande) | 0,3 s (2,2 s au premier appel du processus) |
+| Le même avec les liens de bout en bout | 4,6 s |
+| Premier remplissage de toutes les longueurs | 31 s (≈ 10 ms par câble, surtout l'enregistrement par NetBox) |
+| Modification d'une baie, d'un appareil ou d'une goulotte : attente dans la requête | 0,3 s |
+| Recalcul de la salle par le worker | 0,4 s |
+
+Pour mettre en place une installation existante de plusieurs milliers de câbles : régler `auto_lengths: "off"`
+le temps de décrire les salles et de placer les baies, lancer `room3d_lengths --room ID` salle par salle, puis
+revenir à `"managed"`. Sinon, le premier placement d'une salle remplit d'un coup toutes les longueurs manquantes
+(en arrière-plan avec le worker, dans la requête sans lui).
 
 ## Conventions
 
@@ -232,6 +254,7 @@ Tous facultatifs, dans `PLUGINS_CONFIG["netbox_room3d"]`. Longueurs en millimèt
 | `rack_to_rack`, `rack_to_rack_gap` | `True`, 50 | Passage d'une baie à sa voisine par le dessus |
 | `rack_side_inset` | 40 | Retrait des câbles par rapport aux parois de la baie |
 | `auto_lengths` | `"managed"` | Longueurs écrites par le serveur : `managed`, `missing` ou `off` (voir plus haut) |
+| `auto_lengths_background` | `True` | Calcul des longueurs par le worker de NetBox plutôt que dans la requête |
 | `slack_percent`, `termination_slack` | 10, 300 | Longueur à commander = trajet × (1 + %) + 2 × marge d'extrémité |
 | `standard_lengths` | 0,5 à 100 m | Longueurs de câble disponibles à l'achat, en mètres |
 | `max_fill_percent` | 40 | Part de la section d'une goulotte que les câbles peuvent occuper |
@@ -279,6 +302,13 @@ services:
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_routing.py"
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_auto_lengths.py"
   cmd /c "docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/check_links.py"
+  ```
+
+- Mesure des performances sur une grande salle construite puis annulée (tailles par `BENCH_ROWS`,
+  `BENCH_PER_ROW`, `BENCH_CABLES` ; plusieurs minutes) :
+
+  ```
+  cmd /c "docker compose exec -T -e BENCH_CABLES=3000 netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/bench_large_room.py"
   ```
 
 ### Traductions

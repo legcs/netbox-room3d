@@ -7,6 +7,7 @@ import math
 from decimal import Decimal
 
 from django.db import transaction
+from django.utils import timezone
 
 from dcim.models import Cable, CableTermination, Device
 from netbox.plugins import get_plugin_config
@@ -313,15 +314,16 @@ def _computed(room, user=None, cable_ids=None):
     }
 
 
-def _write(cable, length):
+def _write(cable, length, done):
     """
-    Store `length` (metres) in `cable`, and remember it was the plugin's doing.
+    Store `length` (metres) in `cable`, and note in `done` ({cable id: length}) that it was the plugin's
+    doing (see _remember).
     """
     cable.snapshot()
     cable.length = length
     cable.length_unit = 'm'
     cable.save()
-    ManagedCableLength.objects.update_or_create(cable=cable, defaults={'length': length})
+    done[cable.pk] = length
 
 
 def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
@@ -332,6 +334,7 @@ def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
     """
     computed = _computed(room, user, None if cable_ids == 'all' else set(cable_ids))
     written = 0
+    done = {}
     with transaction.atomic(), writing():
         for cable in _visible(Cable.objects.all(), user, 'change').filter(pk__in=list(computed)):
             if cable.length is not None and not overwrite:
@@ -339,10 +342,11 @@ def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
             length = computed[cable.pk]
             if cable.length == length and cable.length_unit == 'm':
                 # Already right: from now on it is kept up to date
-                ManagedCableLength.objects.update_or_create(cable=cable, defaults={'length': length})
+                done[cable.pk] = length
                 continue
-            _write(cable, length)
+            _write(cable, length, done)
             written += 1
+        _remember(done)
     return written
 
 
@@ -352,12 +356,32 @@ def adopt_lengths(room):
     kept up to date from then on, as if the plugin had written them. Returns the number of cables adopted.
     """
     computed = _computed(room)
-    adopted = 0
-    for cable in Cable.objects.filter(pk__in=list(computed), length__isnull=False, length_unit='m'):
-        if cable.length == computed[cable.pk]:
-            ManagedCableLength.objects.update_or_create(cable=cable, defaults={'length': cable.length})
-            adopted += 1
-    return adopted
+    matching = {
+        cable_id: length
+        for cable_id, length in Cable.objects.filter(pk__in=list(computed), length__isnull=False, length_unit='m')
+        .values_list('pk', 'length')
+        if length == computed[cable_id]
+    }
+    return _remember(matching)
+
+
+def _remember(lengths):
+    """
+    Record {cable id: length} as kept up to date by the plugin, in a few queries; only what differs from the
+    record is written. Returns the number of cables recorded.
+    """
+    if not lengths:
+        return 0
+    known = dict(ManagedCableLength.objects.filter(cable_id__in=list(lengths)).values_list('cable_id', 'length'))
+    now = timezone.now()
+    changed = [ManagedCableLength(cable_id=pk, length=length, updated=now) for pk, length in lengths.items()
+               if pk in known and known[pk] != length]
+    new = [ManagedCableLength(cable_id=pk, length=length) for pk, length in lengths.items() if pk not in known]
+    if changed:
+        ManagedCableLength.objects.bulk_update(changed, ['length', 'updated'], batch_size=1000)
+    if new:
+        ManagedCableLength.objects.bulk_create(new, batch_size=1000, ignore_conflicts=True)
+    return len(lengths)
 
 
 def is_managed(cable, managed):
@@ -382,10 +406,12 @@ def update_lengths(room, mode=None):
         ManagedCableLength.objects.filter(cable_id__in=list(computed)).values_list('cable_id', 'length')
     )
     written = 0
+    done = {}
     with transaction.atomic(), writing():
         for cable in Cable.objects.filter(pk__in=list(computed)):
             length = computed[cable.pk]
             if cable.length is None or (mode == 'managed' and is_managed(cable, managed) and cable.length != length):
-                _write(cable, length)
+                _write(cable, length, done)
                 written += 1
+        _remember(done)
     return written
