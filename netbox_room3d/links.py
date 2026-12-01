@@ -10,6 +10,7 @@ channel (attenuation of the fibre plus the loss of each mated connector pair).
 from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
+from django.db.models import Func, IntegerField
 
 from dcim.models import Cable, CablePath, FrontPort
 from netbox.plugins import get_plugin_config
@@ -57,6 +58,30 @@ def _end(objects):
     }
 
 
+def _load_objects(paths):
+    """
+    The objects of the nodes of `paths`, fetched in one query per kind of object (ports with their device and rack)
+    instead of one per node: {"ct:id": object}.
+    """
+    by_type = {}
+    for path in paths:
+        for group in path.path:
+            for node in group:
+                ct_id, object_id = node.split(':')
+                by_type.setdefault(int(ct_id), set()).add(int(object_id))
+    found = {}
+    for ct_id, ids in by_type.items():
+        model = ContentType.objects.get_for_id(ct_id).model_class()
+        if model is None:
+            continue
+        queryset = model.objects.filter(pk__in=ids)
+        if any(field.name == 'device' for field in model._meta.get_fields()):
+            queryset = queryset.select_related('device__rack')
+        for obj in queryset:
+            found[f'{ct_id}:{obj.pk}'] = obj
+    return found
+
+
 def room_links(room, cables, visible_cables):
     """
     The end-to-end links that use at least one cable of the room and more than one cable in all.
@@ -68,7 +93,32 @@ def room_links(room, cables, visible_cables):
         return []
     cable_type = ContentType.objects.get_for_model(Cable)
     nodes = [f'{cable_type.pk}:{pk}' for pk in known]
-    paths = CablePath.objects.filter(_nodes__overlap=nodes)
+    cable_prefix = f'{cable_type.pk}:'
+    # A path of one cable has its two ends and the cable: three nodes, more only with several terminations a side.
+    # Paths through patch panels have more; the rest are left in the database.
+    paths = (
+        CablePath.objects
+        .filter(_nodes__overlap=nodes)
+        .annotate(node_count=Func('_nodes', function='cardinality', output_field=IntegerField()))
+        .filter(node_count__gt=3)
+        .only('pk', 'path', '_nodes', 'is_complete', 'is_active')
+    )
+
+    # Each link is traced from both ends: keep one path per set of cables
+    chosen = {}
+    for path in paths:
+        cable_ids = [int(node[len(cable_prefix):]) for node in path._nodes if node.startswith(cable_prefix)]
+        if len(cable_ids) < 2:
+            continue
+        key = tuple(sorted(cable_ids))
+        if key not in chosen:
+            chosen[key] = (path, cable_ids)
+    if not chosen:
+        return []
+
+    objects_by_node = _load_objects([path for path, _ids in chosen.values()])
+    all_ids = {pk for key in chosen for pk in key}
+    rows = {row['pk']: row for row in visible_cables.filter(pk__in=all_ids).values('pk', 'type', '_abs_length')}
 
     connector_loss = Decimal(str(_setting('connector_loss_db')))
     fibre_loss = _setting('fibre_loss')
@@ -76,16 +126,8 @@ def room_links(room, cables, visible_cables):
     max_connections = _setting('max_copper_connections')
 
     links = {}
-    for path in paths:
-        cable_ids = path.get_cable_ids()
-        if len(cable_ids) < 2:
-            continue
-        # Each link is traced from both ends: keep one
-        key = tuple(sorted(cable_ids))
-        if key in links:
-            continue
-
-        objects = path.path_objects
+    for key, (path, cable_ids) in chosen.items():
+        objects = [[objects_by_node[node] for node in group if node in objects_by_node] for group in path.path]
         a = _end(objects[0]) if objects else None
         b = _end(objects[-1]) if path.is_complete and objects else None
         passes = sum(1 for group in objects if group and isinstance(group[0], FrontPort))
@@ -96,10 +138,6 @@ def room_links(room, cables, visible_cables):
                 if name not in panels:
                     panels.append(name)
 
-        rows = {
-            row['pk']: row
-            for row in visible_cables.filter(pk__in=cable_ids).values('pk', 'type', '_abs_length')
-        }
         segments = []
         total = Decimal(0)
         unknown = 0

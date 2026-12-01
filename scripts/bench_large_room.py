@@ -10,8 +10,11 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
-from dcim.models import Cable, Device, DeviceRole, DeviceType, Interface, Location, Manufacturer, Rack, Site
+from dcim.models import (
+    Cable, Device, DeviceRole, DeviceType, FrontPort, Interface, Location, Manufacturer, PortMapping, Rack, RearPort, Site,
+)
 from netbox_room3d.cables import adopt_lengths, room_report, update_lengths
+from netbox_room3d.links import room_links
 from netbox_room3d.models import CableTray, RackPlacement, Room
 from netbox_room3d.scene import build_scene
 from netbox_room3d.signals import _flush, schedule
@@ -19,6 +22,8 @@ from netbox_room3d.signals import _flush, schedule
 ROWS = int(os.environ.get('BENCH_ROWS', 10))
 PER_ROW = int(os.environ.get('BENCH_PER_ROW', 20))
 CABLES = int(os.environ.get('BENCH_CABLES', 3000))
+# Links through patch panels: device -> panel of its rack -> trunk -> panel of the other rack -> device (3 cables)
+LINKS = int(os.environ.get('BENCH_LINKS', 300))
 random.seed(1)
 # Computed in this process, to time it; see the end for the background worker
 config = settings.PLUGINS_CONFIG.setdefault('netbox_room3d', {})
@@ -73,7 +78,7 @@ try:
             CableTray.objects.create(room=room, name='Spine east', elevation=2450,
                                      path=[[1200 + PER_ROW * 600 + 300, 1700], [1200 + PER_ROW * 600 + 300, 1200 + (ROWS - 1) * 2400 + 500]])
             # Two devices a rack, enough ports for the cables
-            ports = max(4, CABLES * 2 // (racks_count * 2) + 2)
+            ports = max(4, (CABLES + LINKS) * 2 // (racks_count * 2) + 4)
             devices = []
             for rack in racks:
                 for position in (40, 20):
@@ -102,8 +107,43 @@ try:
         # Cables created in one transaction: the plugin only notes the room (no computation until the commit)
         timed(f'create {CABLES} cables in one transaction (NetBox + signals)', cable_all)
 
+        def link_all():
+            panels = {}
+            for rack in Rack.objects.filter(location=location):
+                panels[rack.pk] = Device.objects.create(site=site, location=location, rack=rack, position=2, face='front',
+                                                        device_type=kind, role=role, name=f'{rack.name}-pp')
+            used = {}
+            taken = set(Interface.objects.filter(device__in=devices, cable__isnull=False).values_list('pk', flat=True))
+            spare = {device.pk: [i for i in Interface.objects.filter(device=device).order_by('-pk') if i.pk not in taken]
+                     for device in devices}
+            made = 0
+            while made < LINKS:
+                a, b = random.sample(devices, 2)
+                if a.rack_id == b.rack_id or not spare[a.pk] or not spare[b.pk]:
+                    continue
+                ends = []
+                for device in (a, b):
+                    panel = panels[device.rack_id]
+                    number = used[panel.pk] = used.get(panel.pk, 0) + 1
+                    rear = RearPort.objects.create(device=panel, name=f'R{number}', type='8p8c', positions=1)
+                    front = FrontPort.objects.create(device=panel, name=f'F{number}', type='8p8c', positions=1)
+                    PortMapping.objects.create(device=panel, front_port=front, rear_port=rear,
+                                               front_port_position=1, rear_port_position=1)
+                    ends.append((device, front, rear))
+                Cable(a_terminations=[ends[0][2]], b_terminations=[ends[1][2]], type='cat6a').save()
+                for device, front, _rear in ends:
+                    Cable(a_terminations=[spare[device.pk].pop()], b_terminations=[front], type='cat6').save()
+                made += 1
+            return made
+
+        if LINKS:
+            timed(f'create {LINKS} links through patch panels ({LINKS * 3} cables)', link_all)
+
         timed('room_report: routes, fill, order (no links)', lambda: room_report(room, None, links=False))
         report = timed('room_report with end-to-end links', lambda: room_report(room, user))
+        cables_only = report['cables']
+        timed('room_links alone', lambda: room_links(room, cables_only, Cable.objects.all()))
+        print(f'   {len(report["links"])} end-to-end links', flush=True)
         timed('room_report for a user (permissions applied)', lambda: room_report(room, user, links=False))
         timed('build_scene (what the 3D view loads)', lambda: build_scene(room, user))
         routed = sum(1 for cable in report['cables'] if cable['status'] == 'ok')

@@ -216,14 +216,14 @@ python3 manage.py room3d_lengths
 
 ### Grandes installations
 
-Mesures sur une salle de 200 baies et 3 000 câbles (`scripts/bench_large_room.py`, poste de développement) :
+Mesures sur une salle de 200 baies, 3 900 câbles dont 300 liens à travers des panneaux de brassage (`scripts/bench_large_room.py`, poste de développement) :
 
 | Opération | Durée |
 |---|---|
 | Ouvrir la vue 3D (scène) | 0,06 s |
 | Tableau des câbles (trajets, remplissage, commande) | 0,3 s (2,2 s au premier appel du processus) |
-| Le même avec les liens de bout en bout | 4,6 s |
-| Premier remplissage de toutes les longueurs | 31 s (≈ 10 ms par câble, surtout l'enregistrement par NetBox) |
+| Le même avec les liens de bout en bout | 1 s |
+| Premier remplissage de toutes les longueurs | 41 s (≈ 10 ms par câble, surtout l'enregistrement par NetBox) |
 | Modification d'une baie, d'un appareil ou d'une goulotte : attente dans la requête | 0,3 s |
 | Recalcul de la salle par le worker | 0,4 s |
 
@@ -305,7 +305,7 @@ services:
   ```
 
 - Mesure des performances sur une grande salle construite puis annulée (tailles par `BENCH_ROWS`,
-  `BENCH_PER_ROW`, `BENCH_CABLES` ; plusieurs minutes) :
+  `BENCH_PER_ROW`, `BENCH_CABLES`, `BENCH_LINKS` ; plusieurs minutes) :
 
   ```
   cmd /c "docker compose exec -T -e BENCH_CABLES=3000 netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < ../netbox-room3d/scripts/bench_large_room.py"
