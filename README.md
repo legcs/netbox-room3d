@@ -5,6 +5,21 @@ Plugin NetBox : vue 3D des salles, placement des baies, goulottes, et calcul aut
 - NetBox 4.7 ou plus récent (développé et essayé sur NetBox 4.7.6, netbox-docker 5.1.2).
 - Interface en anglais et en français, selon la langue du compte NetBox.
 
+## Aperçu
+
+![Vue 3D d’une salle : baies, appareils colorés par rôle, goulottes, synthèse de la salle](docs/images/01-vue-3d.png)
+
+| | |
+|---|---|
+| ![Baie sélectionnée : détail et élévation de face](docs/images/02-baie-elevation.png) | ![Couleurs par occupation des baies](docs/images/03-occupation.png) |
+| Baie sélectionnée : détail, élévation de face, câbles | Couleurs selon l’occupation des baies |
+| ![Placement des baies avec les cotes vers les murs et les voisines](docs/images/04-placement-cotes.png) | ![Modification d’une goulotte](docs/images/08-goulottes.png) |
+| Placement des baies, cotes vers les murs et les voisines | Modification d’une goulotte à la souris |
+| ![Lien de bout en bout mis en évidence](docs/images/05-lien-vue.png) | ![Tableau des liens de bout en bout](docs/images/06-liens-tableau.png) |
+| Lien de bout en bout à travers deux panneaux de brassage | Liens : longueur du canal, panneaux, perte optique |
+
+![Tableau des câbles : trajet, longueur à commander, longueur standard, longueur dans NetBox](docs/images/07-cables-tableau.png)
+
 ## Ce que fait le plugin
 
 - **Salles** : la forme d'un emplacement NetBox (largeur, profondeur, hauteur, faux plancher, taille de dalle).
