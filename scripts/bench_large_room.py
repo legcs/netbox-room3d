@@ -5,6 +5,8 @@
 import os
 import random
 import time
+import uuid
+from types import SimpleNamespace
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -13,7 +15,8 @@ from django.db import transaction
 from dcim.models import (
     Cable, Device, DeviceRole, DeviceType, FrontPort, Interface, Location, Manufacturer, PortMapping, Rack, RearPort, Site,
 )
-from netbox_room3d.cables import adopt_lengths, room_report, update_lengths
+from netbox.context import current_request
+from netbox_room3d.cables import adopt_lengths, room_report, update_lengths, write_cable_lengths
 from netbox_room3d.links import room_links
 from netbox_room3d.models import CableTray, RackPlacement, Room
 from netbox_room3d.scene import build_scene
@@ -152,6 +155,13 @@ try:
         # First lengths: what `room3d_lengths` or the first commit after installing does
         written = timed('update_lengths: first fill of every cable', lambda: update_lengths(room, mode='managed'))
         print(f'   {written} lengths written', flush=True)
+        # The same from a request (the button of the 3D view), with the change log of each cable
+        Cable.objects.filter(pk__in=[c['id'] for c in report['cables']]).update(length=None, length_unit=None, _abs_length=None)
+        token = current_request.set(SimpleNamespace(id=uuid.uuid4(), user=user))
+        try:
+            timed('fill every length from a request (with change log)', lambda: write_cable_lengths(room, user))
+        finally:
+            current_request.reset(token)
         timed('adopt_lengths (before a change)', lambda: adopt_lengths(room))
         timed('update_lengths when nothing changed', lambda: update_lengths(room, mode='managed'))
 

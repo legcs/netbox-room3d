@@ -6,6 +6,7 @@ for their type, and the list of cables to order.
 import math
 from decimal import Decimal
 
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.utils import timezone
 
@@ -314,16 +315,66 @@ def _computed(room, user=None, cable_ids=None):
     }
 
 
-def _write(cable, length, done):
+def _write(changes):
     """
-    Store `length` (metres) in `cable`, and note in `done` ({cable id: length}) that it was the plugin's
-    doing (see _remember).
+    Store the lengths of [(cable, length in metres), ...] in NetBox's cables, in a few queries rather than a full
+    save per cable (which also takes a snapshot and traces the cable again: about 10 ms each). A length does not
+    change the path of a cable, so only its fields and the change log are written. As with NetBox, the change log
+    is kept when the change comes from a request (a user); event rules are not triggered for these changes.
+    Returns {cable id: length} for _remember.
     """
-    cable.snapshot()
-    cable.length = length
-    cable.length_unit = 'm'
-    cable.save()
-    done[cable.pk] = length
+    if not changes:
+        return {}
+    from core.models import ObjectChange
+    from netbox.config import get_config
+    from netbox.context import current_request
+    from utilities.conversion import to_meters
+    from utilities.serialization import serialize_object
+
+    request = current_request.get()
+    log = request is not None
+    exclude = ['last_updated'] if get_config().CHANGELOG_SKIP_EMPTY_CHANGES else []
+    terminations = {}
+    if log:
+        for cable_id, cable_end, pk in (
+            CableTermination.objects.filter(cable__in=[cable for cable, _length in changes])
+            .values_list('cable_id', 'cable_end', 'pk')
+        ):
+            terminations.setdefault(cable_id, {'A': [], 'B': []})[cable_end].append(pk)
+
+    def snapshot(cable):
+        ends = terminations.get(cable.pk, {'A': [], 'B': []})
+        return serialize_object(cable, exclude=exclude, extra={
+            'a_terminations': sorted(ends['A']), 'b_terminations': sorted(ends['B']),
+        })
+
+    now = timezone.now()
+    cables, records = [], []
+    for cable, length in changes:
+        before = snapshot(cable) if log else None
+        cable.length = length
+        cable.length_unit = 'm'
+        cable._abs_length = to_meters(length, 'm')
+        cable.last_updated = now
+        cables.append(cable)
+        if log:
+            user = request.user if getattr(request.user, 'is_authenticated', False) else None
+            records.append(ObjectChange(
+                time=now,
+                user=user,
+                user_name=user.username if user else '',
+                request_id=request.id,
+                action='update',
+                changed_object_type=ContentType.objects.get_for_model(Cable),
+                changed_object_id=cable.pk,
+                object_repr=str(cable)[:200],
+                prechange_data=before,
+                postchange_data=snapshot(cable),
+            ))
+    Cable.objects.bulk_update(cables, ['length', 'length_unit', '_abs_length', 'last_updated'], batch_size=500)
+    if records:
+        ObjectChange.objects.bulk_create(records, batch_size=500)
+    return {cable.pk: length for cable, length in changes}
 
 
 def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
@@ -333,10 +384,10 @@ def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
     Returns the number written.
     """
     computed = _computed(room, user, None if cable_ids == 'all' else set(cable_ids))
-    written = 0
     done = {}
+    changes = []
     with transaction.atomic(), writing():
-        for cable in _visible(Cable.objects.all(), user, 'change').filter(pk__in=list(computed)):
+        for cable in _visible(Cable.objects.all(), user, 'change').filter(pk__in=list(computed)).prefetch_related('tags'):
             if cable.length is not None and not overwrite:
                 continue
             length = computed[cable.pk]
@@ -344,8 +395,9 @@ def write_cable_lengths(room, user, cable_ids='all', overwrite=False):
                 # Already right: from now on it is kept up to date
                 done[cable.pk] = length
                 continue
-            _write(cable, length, done)
-            written += 1
+            changes.append((cable, length))
+        written = len(changes)
+        done.update(_write(changes))
         _remember(done)
     return written
 
@@ -405,13 +457,11 @@ def update_lengths(room, mode=None):
     managed = dict(
         ManagedCableLength.objects.filter(cable_id__in=list(computed)).values_list('cable_id', 'length')
     )
-    written = 0
-    done = {}
+    changes = []
     with transaction.atomic(), writing():
-        for cable in Cable.objects.filter(pk__in=list(computed)):
+        for cable in Cable.objects.filter(pk__in=list(computed)).prefetch_related('tags'):
             length = computed[cable.pk]
             if cable.length is None or (mode == 'managed' and is_managed(cable, managed) and cable.length != length):
-                _write(cable, length, done)
-                written += 1
-        _remember(done)
-    return written
+                changes.append((cable, length))
+        _remember(_write(changes))
+    return len(changes)

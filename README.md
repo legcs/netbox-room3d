@@ -203,7 +203,13 @@ personne n'ouvre la vue 3D :
   (`auto_lengths_background: False` pour toujours le faire ainsi).
 
 Autres valeurs : `"missing"` remplit seulement les câbles sans longueur, `"off"` laisse les longueurs aux
-boutons de la vue 3D. Les modifications apparaissent dans le journal des modifications de chaque câble.
+boutons de la vue 3D.
+
+Les longueurs sont écrites d'un bloc, sans enregistrement complet de chaque câble par NetBox (une longueur ne
+change pas son trajet). Comme dans NetBox, celles écrites depuis une requête (bouton de la vue 3D, calcul sans
+worker) apparaissent dans le journal des modifications de chaque câble, au nom de l'utilisateur ; celles du worker
+ou de la commande `room3d_lengths` n'y apparaissent pas. Ces écritures ne déclenchent pas les règles
+d'événements (webhooks, scripts).
 
 Pour une installation existante, la commande suivante écrit les longueurs manquantes et prend en charge les
 câbles dont la longueur est déjà la bonne ; `--dry-run` montre ce qu'elle ferait, `--room ID` la limite à une
@@ -223,14 +229,14 @@ Mesures sur une salle de 200 baies, 3 900 câbles dont 300 liens à travers des 
 | Ouvrir la vue 3D (scène) | 0,06 s |
 | Tableau des câbles (trajets, remplissage, commande) | 0,3 s (2,2 s au premier appel du processus) |
 | Le même avec les liens de bout en bout | 1 s |
-| Premier remplissage de toutes les longueurs | 41 s (≈ 10 ms par câble, surtout l'enregistrement par NetBox) |
+| Premier remplissage de toutes les longueurs | 1,9 s (2,5 s depuis la vue 3D, avec le journal) |
 | Modification d'une baie, d'un appareil ou d'une goulotte : attente dans la requête | 0,3 s |
 | Recalcul de la salle par le worker | 0,4 s |
 
 Pour mettre en place une installation existante de plusieurs milliers de câbles : régler `auto_lengths: "off"`
 le temps de décrire les salles et de placer les baies, lancer `room3d_lengths --room ID` salle par salle, puis
 revenir à `"managed"`. Sinon, le premier placement d'une salle remplit d'un coup toutes les longueurs manquantes
-(en arrière-plan avec le worker, dans la requête sans lui).
+(en arrière-plan avec le worker, dans la requête sans lui) : quelques secondes pour quelques milliers de câbles.
 
 ## Conventions
 

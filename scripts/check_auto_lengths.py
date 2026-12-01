@@ -3,16 +3,23 @@
 # everything it changes at the end.
 #   docker compose exec -T netbox /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell < scripts/check_auto_lengths.py
 import time
+import uuid
+from types import SimpleNamespace
 from decimal import Decimal
 
 from django.conf import settings
 
 from dcim.models import Cable, Device, Interface
-from netbox_room3d.cables import room_cables
+from django.contrib.auth import get_user_model
+
+from core.models import ObjectChange
+from netbox.context import current_request
+from netbox_room3d.cables import room_cables, write_cable_lengths
 from netbox_room3d.jobs import pending
 from netbox_room3d.models import CableTray, ManagedCableLength, Room
 
 room = Room.objects.get(location__slug='server-room-a')
+User = get_user_model()
 config = settings.PLUGINS_CONFIG.setdefault('netbox_room3d', {})
 results = []
 
@@ -110,6 +117,23 @@ try:
     third, a3, b3 = connect(core_a, core_b, 'room3d-check-3')
     made += [third, a3, b3]
     check("'off' writes nothing", length(third.pk) is None)
+
+    # Written from a request (the button of the 3D view): grouped write, with NetBox's change log
+    fake = SimpleNamespace(id=uuid.uuid4(), user=User.objects.filter(is_superuser=True).first())
+    token = current_request.set(fake)
+    try:
+        written = write_cable_lengths(room, fake.user, [third.pk])
+    finally:
+        current_request.reset(token)
+    third.refresh_from_db()
+    check('button writes the length', written == 1 and third.length == computed(third.pk), (written, third.length))
+    check('length in metres for sorting', third._abs_length == third.length, third._abs_length)
+    change = ObjectChange.objects.filter(request_id=fake.id, changed_object_id=third.pk).first()
+    check('change logged', change is not None and change.prechange_data['length'] is None
+          and Decimal(change.postchange_data['length']) == third.length and change.user_name == fake.user.username,
+          change and (change.prechange_data.get('length'), change.postchange_data.get('length')))
+    check('managed after the button', ManagedCableLength.objects.filter(cable=third, length=third.length).exists())
+    ObjectChange.objects.filter(request_id=fake.id).delete()
 
     # In the background: the save returns at once, the worker writes the length shortly after
     config['auto_lengths'] = 'managed'
