@@ -7,6 +7,7 @@ JS_STRINGS = (
     'rear',
     'right side',
     'left side',
+    '3D display interrupted by the browser, waiting for it to come back…',
     'An end is not on a device',
     'An end is outside this room',
     'No tray joins the two racks',

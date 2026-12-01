@@ -298,6 +298,12 @@
   background: color-mix(in srgb, var(--tblr-bg-surface) 60%, transparent);
 }
 .room3d-overlay.d-none { display: none; }
+/* Without WebGL: no tools for the view, the explanation in its place, a shorter area */
+.room3d-card[data-no3d] .room3d-toolbar,
+.room3d-card[data-no3d] .room3d-statusbar #room3d-coords { display: none; }
+.room3d-card[data-no3d] .room3d-wrap { height: auto; min-height: 420px; }
+#room3d-no3d { background: var(--tblr-bg-surface); }
+#room3d-no3d .room3d-empty-box { max-width: 520px; text-align: center; }
 #room3d-empty { background: transparent; pointer-events: none; }
 .room3d-empty-box {
   display: flex;

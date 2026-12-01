@@ -1150,3 +1150,12 @@ msgstr "{n} lien de bout en bout demande attention"
 
 msgid "{n} end-to-end links need attention"
 msgstr "{n} liens de bout en bout demandent attention"
+
+msgid "3D display interrupted by the browser, waiting for it to come back…"
+msgstr "Affichage 3D interrompu par le navigateur, en attente de son retour…"
+
+msgid "This browser does not allow the 3D display (WebGL)"
+msgstr "Ce navigateur n’autorise pas l’affichage 3D (WebGL)"
+
+msgid "The tables below still work. To get the 3D view: turn on hardware acceleration in the settings of the browser, close the other pages showing a 3D view, or update the graphics driver; then reload the page."
+msgstr "Les tableaux ci-dessous restent utilisables. Pour retrouver la vue 3D : activer l’accélération matérielle dans les paramètres du navigateur, fermer les autres pages qui affichent une vue 3D ou mettre à jour le pilote graphique, puis recharger la page."

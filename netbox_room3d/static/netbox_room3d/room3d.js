@@ -540,15 +540,72 @@ function sameItem(a, b) {
   return Boolean(a && b) && a.userData.kind === b.userData.kind && a.userData.data.id === b.userData.data.id;
 }
 
+// The WebGL renderer, with fewer demands each time the browser refuses: some browsers (hardware acceleration off,
+// graphics driver on their block list, too many 3D pages open) only give a plain context, or none at all.
+class WebGLUnavailable extends Error {}
+
+function createRenderer() {
+  if (localStorage.getItem('room3d.noWebGL')) throw new WebGLUnavailable('WebGL disabled for testing');
+  const attempts = [
+    { antialias: true },
+    { antialias: false, powerPreference: 'default' },
+    { antialias: false, powerPreference: 'low-power', precision: 'mediump', failIfMajorPerformanceCaveat: false },
+  ];
+  let last;
+  for (const options of attempts) {
+    try {
+      return new THREE.WebGLRenderer(options);
+    } catch (error) {
+      last = error;
+      console.warn('Room 3D: WebGL refused with', options, error);
+    }
+  }
+  throw new WebGLUnavailable(last?.message || 'WebGL');
+}
+
+// Stands in for the viewer when there is no 3D: the tables of the page still work, the view does nothing
+function flatViewer(data) {
+  const state = {
+    flat: true, data, colourMode: 'role', show: {}, cables: [], selectedCable: null, selectedKey: null,
+    selectedMesh: null, linkCables: null, cableFilter: null, onSelect: null, pickables: [], groups: new Map(),
+  };
+  return new Proxy(state, {
+    get(target, key) {
+      if (key in target || typeof key === 'symbol') return target[key];
+      return () => null;
+    },
+    set(target, key, value) {
+      target[key] = value;
+      return true;
+    },
+  });
+}
+
 class Viewer {
   constructor(el) {
     this.el = el;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer = createRenderer();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(this.renderer.domElement);
     this.canvas = this.renderer.domElement;
+    // The graphics driver can take the context back (driver reset, too many 3D pages): say so, rebuild on return
+    this.canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      statusEl.textContent = t('3D display interrupted by the browser, waiting for it to come back…');
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      if (this.data) {
+        this.build(this.data, false);
+        describe(this.data);
+      }
+    });
+    // Leaving the page gives the context back at once, so that browsing NetBox does not pile them up
+    window.addEventListener('pagehide', () => {
+      this.renderer.dispose();
+      this.renderer.forceContextLoss();
+    });
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 500);
     this.controls = new OrbitControls(this.camera, this.canvas);
@@ -2293,9 +2350,10 @@ class Overview {
     this.el.innerHTML = `<h3 class="room3d-section-title">${escapeHtml(data.room.name)}</h3>`
       + `<div class="room3d-kpis">${kpis.join('')}</div>`
       + `<div class="room3d-subtitle">${t('Needs attention')}</div>${this.issues(loaded, cables, trays, racks, unplaced)}`
-      + `<div class="room3d-subtitle">${t('Legend')}</div>${this.legend()}`
-      + `<div class="text-secondary small mt-3"><i class="mdi mdi-gesture-tap"></i> `
-      + `${t('Click a rack, a device or a tray to see its details; double click to centre on it.')}</div>`;
+      // The legend and the hint are about the 3D view
+      + (app.viewer?.flat ? '' : `<div class="room3d-subtitle">${t('Legend')}</div>${this.legend()}`
+        + `<div class="text-secondary small mt-3"><i class="mdi mdi-gesture-tap"></i> `
+        + `${t('Click a rack, a device or a tray to see its details; double click to centre on it.')}</div>`);
   }
 
   issues(loaded, cables, trays, racks, unplaced) {
@@ -3253,7 +3311,7 @@ function applySide() {
 }
 
 function toggleEmpty(data) {
-  $('room3d-empty').classList.toggle('d-none', data.racks.length > 0 || app.mode === 'layout');
+  $('room3d-empty').classList.toggle('d-none', data.racks.length > 0 || app.mode === 'layout' || Boolean(app.viewer?.flat));
 }
 
 // Status line, the summary of the room, and the racks not placed yet
@@ -3401,14 +3459,37 @@ function setUpToolbar(viewer) {
 }
 
 async function main() {
-  const viewer = new Viewer(host);
+  let viewer;
+  try {
+    viewer = new Viewer(host);
+  } catch (error) {
+    if (!(error instanceof WebGLUnavailable)) throw error;
+    console.error(error);
+    viewer = null;
+  }
+  const data = await fetchScene();
+  $('room3d-loading').classList.add('d-none');
+  if (!viewer) {
+    // No 3D in this browser: the room is described and the tables are filled all the same
+    viewer = flatViewer(data);
+    app.viewer = viewer;
+    window.room3dViewer = viewer;
+    $('room3d-card').dataset.no3d = '';
+    $('room3d-no3d').classList.remove('d-none');
+    app.overview = new Overview($('room3d-overview'));
+    const cablePanel = new CablePanel(viewer);
+    app.cables = cablePanel;
+    window.room3dCables = cablePanel;
+    describe(data);
+    cablePanel.load().catch((error) => {
+      cablePanel.status.textContent = `${t('Cables')}: ${error.message}`;
+    });
+    return;
+  }
   app.viewer = viewer;
   window.room3dViewer = viewer;
   setUpToolbar(viewer);
-
-  const data = await fetchScene();
   viewer.build(data);
-  $('room3d-loading').classList.add('d-none');
 
   app.overview = new Overview($('room3d-overview'));
   const cablePanel = new CablePanel(viewer);

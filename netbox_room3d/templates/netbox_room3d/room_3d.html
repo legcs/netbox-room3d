@@ -168,6 +168,14 @@
           <div class="spinner-border text-secondary" role="status"></div>
         </div>
 
+        <div class="room3d-overlay d-none" id="room3d-no3d">
+          <div class="room3d-empty-box">
+            <i class="mdi mdi-monitor-off"></i>
+            <div class="fw-bold">{% trans "This browser does not allow the 3D display (WebGL)" %}</div>
+            <div class="text-secondary small">{% trans "The tables below still work. To get the 3D view: turn on hardware acceleration in the settings of the browser, close the other pages showing a 3D view, or update the graphics driver; then reload the page." %}</div>
+          </div>
+        </div>
+
         <div class="room3d-overlay d-none" id="room3d-empty">
           <div class="room3d-empty-box">
             <i class="mdi mdi-floor-plan"></i>
